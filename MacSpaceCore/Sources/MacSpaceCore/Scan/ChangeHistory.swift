@@ -17,8 +17,11 @@ public struct ChangeBaseline: Sendable, Equatable {
 
 /// What changed at or below one path since a baseline.
 public enum PathChanges: Sendable, Equatable {
-    /// Folders (at or below the path, in the path's own spelling) whose entries may have changed.
-    case folders(Set<String>)
+    /// Folders (at or below the path, in the path's own spelling) whose entries may have changed,
+    /// and the inodes of the directories at or below it that were moved (renamed) meanwhile: a
+    /// folder moved away and back keeps its path and inode, and only these say its contents may
+    /// have changed (#34).
+    case folders(Set<String>, moved: Set<UInt64> = [])
     /// The history cannot say: dropped or wrapped events, the root changed, no history for the
     /// device, a different UUID, or the query timed out. Walk everything.
     case untrusted
@@ -106,10 +109,13 @@ public struct SystemChangeHistory: ChangeHistory {
     static let globalFlags = FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped
         | kFSEventStreamEventFlagKernelDropped | kFSEventStreamEventFlagEventIdsWrapped)
 
+    /// One folder the history names (events folded per folder, `Collector`), or one moved directory.
     struct Event: Sendable {
         /// Real path, without a trailing `/`.
         let path: String
         let flags: FSEventStreamEventFlags
+        /// A moved directory's inode; nil for anything else.
+        var inode: UInt64? = nil
     }
 
     /// What `events` say about `path` (real path `real`): the changed folders at or below it, in
@@ -118,12 +124,14 @@ public struct SystemChangeHistory: ChangeHistory {
     /// folded (`SafetyPaths.folded`): such an event cannot be mapped back to the tree's spelling.
     static func changes(at path: String, real: String, in events: [Event]) -> PathChanges {
         var folders: Set<String> = []
+        var moved: Set<UInt64> = []
         let foldedReal = SafetyPaths.folded(real)
         for event in events {
             if event.flags & globalFlags != 0 { return .untrusted }
             if let suffix = Self.suffix(of: event.path, under: real) {
                 if event.flags & untrustedFlags != 0 { return .untrusted }
                 folders.insert(path + suffix)
+                if let inode = event.inode, inode != 0 { moved.insert(inode) }
                 continue
             }
             let folded = SafetyPaths.folded(event.path)
@@ -131,7 +139,7 @@ public struct SystemChangeHistory: ChangeHistory {
             let above = Self.suffix(of: foldedReal, under: folded) != nil
             if below || (above && event.flags & untrustedFlags != 0) { return .untrusted }
         }
-        return .folders(folders)
+        return .folders(folders, moved: moved)
     }
 
     /// The part of `path` after `base` ("" when equal, "/x/y" below it), compared by `/` component;
@@ -158,10 +166,29 @@ public struct SystemChangeHistory: ChangeHistory {
         return String(cString: resolved)
     }
 
-    /// Collects a stream's events on its queue, and signals the end of the replay and the cookie.
-    private final class Collector: Sendable {
+    /// One file-level event as the stream delivers it.
+    struct RawEvent: Sendable {
+        var path: String
+        var flags: FSEventStreamEventFlags
+        var inode: UInt64?
+    }
+
+    /// Flags of a moved directory.
+    static let movedDirectory = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed
+        | kFSEventStreamEventFlagItemIsDir)
+
+    /// Collects a stream's events on its queue, folded per folder as they arrive (a day of file
+    /// events is hundreds of thousands of paths; the folders they touch are a few thousand), and
+    /// signals the end of the replay and the cookie.
+    ///
+    /// An event folds into its parent folder (whose entries it changed), with its flags but the
+    /// untrusting ones; and into its own path, with all its flags, when it is about a directory or
+    /// carries an untrusting or a global flag (so where it happened still decides, as before). A
+    /// renamed directory is also kept with its inode (`moved`).
+    final class Collector: Sendable {
         struct State {
-            var events: [Event] = []
+            var folders: [String: FSEventStreamEventFlags] = [:]
+            var moved: [String: Set<UInt64>] = [:]
             var historyDone = false
             var cookieSeen = false
         }
@@ -173,29 +200,50 @@ public struct SystemChangeHistory: ChangeHistory {
 
         init(cookieFolder: String) { self.cookieFolder = cookieFolder }
 
-        func receive(_ batch: [(path: String, flags: FSEventStreamEventFlags)]) {
+        func receive(_ batch: [RawEvent]) {
             var signalHistory = false, signalCookie = false
             state.withLock { state in
-                for (path, flags) in batch {
+                for event in batch {
+                    let (path, flags) = (event.path, event.flags)
                     if flags & FSEventStreamEventFlags(kFSEventStreamEventFlagHistoryDone) != 0 {
                         if !state.historyDone { signalHistory = true }
                         state.historyDone = true
                         continue
                     }
                     if SystemChangeHistory.suffix(of: path, under: cookieFolder) != nil {
-                        // Only the cookie written after the replay counts.
-                        if state.historyDone, !state.cookieSeen, path == cookieFolder {
+                        // Only the cookie written after the replay counts (the folder's own
+                        // creation is replayed before it).
+                        if state.historyDone, !state.cookieSeen, path == cookieFolder + "/cookie" {
                             state.cookieSeen = true
                             signalCookie = true
                         }
                         // Dropped events say nothing about where; keep them.
                         if flags & SystemChangeHistory.globalFlags == 0 { continue }
                     }
-                    state.events.append(Event(path: path, flags: flags))
+                    let untrusting = SystemChangeHistory.untrustedFlags | SystemChangeHistory.globalFlags
+                    let parent = (path as NSString).deletingLastPathComponent
+                    state.folders[parent, default: 0] |= flags & ~untrusting
+                    if flags & (untrusting | FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir)) != 0 {
+                        state.folders[path, default: 0] |= flags
+                    }
+                    if flags & SystemChangeHistory.movedDirectory == SystemChangeHistory.movedDirectory,
+                       let inode = event.inode, inode != 0 {
+                        state.moved[path, default: []].insert(inode)
+                    }
                 }
             }
             if signalHistory { historyDone.signal() }
             if signalCookie { cookieSeen.signal() }
+        }
+
+        /// The folded folders, then the moved directories, as `changes(at:real:in:)` reads them.
+        func events() -> [Event] {
+            state.withLock { state in
+                state.folders.map { Event(path: $0.key, flags: $0.value) }
+                    + state.moved.flatMap { path, inodes in
+                        inodes.map { Event(path: path, flags: SystemChangeHistory.movedDirectory, inode: $0) }
+                    }
+            }
         }
     }
 
@@ -216,16 +264,24 @@ public struct SystemChangeHistory: ChangeHistory {
             let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
                 guard let info else { return }
                 let collector = Unmanaged<Collector>.fromOpaque(info).takeUnretainedValue()
-                let names = paths.assumingMemoryBound(to: UnsafePointer<CChar>.self)
-                var batch: [(path: String, flags: FSEventStreamEventFlags)] = []
+                // Extended data: one dictionary per event, with its path and (file events) inode.
+                let items = unsafeBitCast(paths, to: NSArray.self)
+                var batch: [RawEvent] = []
+                batch.reserveCapacity(count)
                 for i in 0..<count {
-                    var path = String(cString: names[i])
+                    guard let item = items[i] as? NSDictionary,
+                          var path = item[kFSEventStreamEventExtendedDataPathKey] as? String else { continue }
                     while path.utf8.count > 1, path.hasSuffix("/") { path.removeLast() }
-                    batch.append((path, flags[i]))
+                    let inode = (item[kFSEventStreamEventExtendedFileIDKey] as? NSNumber)?.uint64Value
+                    batch.append(RawEvent(path: path, flags: flags[i], inode: inode))
                 }
                 collector.receive(batch)
             }
-            let createFlags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot)
+            // File-level events carry each item's inode: a directory renamed away and back is only
+            // visible that way (#34). They are folded per folder as they arrive (`Collector`).
+            let createFlags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagNoDefer | kFSEventStreamCreateFlagWatchRoot
+                | kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
+                | kFSEventStreamCreateFlagUseExtendedData)
             guard let stream = FSEventStreamCreate(nil, callback, &context, (realPaths + [cookieFolder]) as CFArray,
                                                    eventID, 0, createFlags) else { return nil }
             let queue = DispatchQueue(label: "MacSpace.ChangeHistory")
@@ -248,7 +304,7 @@ public struct SystemChangeHistory: ChangeHistory {
             close(fd)
             FSEventStreamFlushSync(stream)
             guard collector.cookieSeen.wait(timeout: deadline) == .success else { return nil }
-            return collector.state.withLock { $0.events }
+            return collector.events()
         }
     }
 }

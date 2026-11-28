@@ -38,7 +38,7 @@ import Testing
         let a = fx.root.path + "/a"
         // Asked right away, no sleep: the query must flush what is still pending.
         let result = history.changes(since: start, under: [a], devices: [a: try device(fx)])
-        guard case .folders(let folders) = try #require(result[a]) else {
+        guard case .folders(let folders, _) = try #require(result[a]) else {
             Issue.record("untrusted: \(result)")
             return
         }
@@ -80,6 +80,33 @@ import Testing
 
     private typealias Event = SystemChangeHistory.Event
     private static func flag(_ f: Int) -> FSEventStreamEventFlags { FSEventStreamEventFlags(f) }
+
+    /// A folder renamed after the baseline: its inode comes back as moved (#34), and its parent as
+    /// changed.
+    @Test func renamedFolderReportsItsInode() throws {
+        let fx = try Fixture(); defer { fx.cleanup() }
+        try fx.file("a/d/x", bytes: 10)
+        let start = try baseline(fx)
+        let a = fx.root.path + "/a"
+        guard rename(a + "/d", a + "/d2") == 0 else { throw POSIXError(.EIO) }
+        let inode = try DirectoryReader.stat(path: a + "/d2").inode
+        let result = history.changes(since: start, under: [a], devices: [a: try device(fx)])
+        guard case let .folders(folders, moved) = try #require(result[a]) else {
+            Issue.record("untrusted: \(result)")
+            return
+        }
+        #expect(moved.contains(inode))
+        #expect(folders.contains(a))
+    }
+
+    /// Moved directories count only at or below the asked path, as folders do.
+    @Test func movedInodesMapUnderThePath() {
+        let moved = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsDir)
+        let events = [Event(path: "/private/v/a/d", flags: moved, inode: 7),
+                      Event(path: "/private/v/b/e", flags: moved, inode: 8)]
+        #expect(SystemChangeHistory.changes(at: "/v/a", real: "/private/v/a", in: events)
+                == .folders(["/v/a/d"], moved: [7]))
+    }
 
     @Test func suffixComparesByComponent() {
         #expect(SystemChangeHistory.suffix(of: "/a/b", under: "/a/b") == "")
@@ -148,7 +175,7 @@ final class SpyChangeHistory: ChangeHistory {
                                     openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: nil)
     #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
     #expect(actions.moved.isEmpty)
-    guard case .folders(let folders) = try #require(spy.answers.withLock { $0[fx.root.path + "/a"] }) else {
+    guard case .folders(let folders, _) = try #require(spy.answers.withLock { $0[fx.root.path + "/a"] }) else {
         Issue.record("the history did not vouch for the folder: the fallback walk judged it")
         return
     }

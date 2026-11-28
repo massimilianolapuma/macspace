@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import Darwin
 import Foundation
 import Synchronization
@@ -212,5 +213,31 @@ extension Benchmarks {
         refreshPeakBytesPerFile=\(refreshPeak / UInt64(max(files, 1)))
         """)
         #expect(launchTime < .seconds(1))
+    }
+}
+
+extension Benchmarks {
+    /// Opt-in: `MACSPACE_BENCH=1 swift test -c release --filter historyDayQuery` (#34). The change
+    /// history of `/` over the last day, as a refresh after a day away asks it: time, folders,
+    /// moved directories, memory.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["MACSPACE_BENCH"] == "1"))
+    func historyDayQuery() throws {
+        let history = SystemChangeHistory(timeout: .seconds(60))
+        let root = try DirectoryReader.stat(path: "/").device
+        let data = try DirectoryReader.stat(path: "/System/Volumes/Data").device
+        let now = try #require(history.baseline(devices: [root, data]))
+        let dayAgo = FSEventsGetLastEventIdForDeviceBeforeTime(dev_t(root), Date().timeIntervalSince1970 - 86_400)
+        let start = ChangeBaseline(eventID: dayAgo, deviceUUIDs: now.deviceUUIDs)
+        let before = footprint().current
+        let clock = ContinuousClock(), t = clock.now
+        let answer = history.changes(since: start, under: ["/"], devices: ["/": root])["/"]
+        let seconds = clock.now - t
+        let peak = footprint().peak
+        guard case let .folders(folders, moved) = try #require(answer) else {
+            Issue.record("untrusted after \(seconds)")
+            return
+        }
+        print("BENCH historyDay seconds=\(seconds) folders=\(folders.count) moved=\(moved.count) "
+              + "footprintBefore=\(before / 1_000_000)MB peak=\(peak / 1_000_000)MB")
     }
 }

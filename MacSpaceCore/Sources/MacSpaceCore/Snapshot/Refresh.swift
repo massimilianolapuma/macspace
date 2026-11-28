@@ -56,7 +56,7 @@ extension SavedScan {
         let current = history.baseline(devices: devices)
         guard let current, current.deviceUUIDs == baseline.deviceUUIDs else { return fullScan(.historyUntrusted, current) }
         let answers = history.changes(since: baseline, under: [rootPath], devices: [rootPath: rootDevice])
-        guard case let .folders(changed) = answers[rootPath] ?? .untrusted else {
+        guard case let .folders(changed, _) = answers[rootPath] ?? .untrusted else {
             return fullScan(.historyUntrusted, current)
         }
         return RefreshStart(plan: .incremental(changed: changed), baseline: current)

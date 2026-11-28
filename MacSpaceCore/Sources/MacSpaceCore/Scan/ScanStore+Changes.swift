@@ -29,7 +29,7 @@ extension ScanStore {
     func contentBlocker(_ id: NodeID, path: String, changes: PathChanges?, devices: Set<Int32>,
                         deadline: ContinuousClock.Instant) -> TrashSkip? {
         guard ContinuousClock.now < deadline else { return .containsUnverified }
-        guard case .folders(let folders) = changes ?? .untrusted else {
+        guard case .folders(let folders, _) = changes ?? .untrusted else {
             // The whole folder, as new content; the folder itself was judged by step 3.
             return walk(path, context: tree.context(id), flags: tree.flags(id), devices: devices, deadline: deadline)
         }
