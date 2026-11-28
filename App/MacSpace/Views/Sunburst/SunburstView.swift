@@ -29,6 +29,7 @@ struct SunburstView: View {
     @State private var motionGeneration = 0
     @State private var hover = ChartHover()
     @State private var labels = LabelPlanner()
+    @State private var volumeShown = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -90,6 +91,11 @@ struct SunburstView: View {
                     .position(geometry.center)
                     .accessibilityElement()
                     .accessibilityLabel(Text(verbatim: disk.explanation(scanned: centerSize)))
+                    // Without a pointer too, the center opens the volume's details (review I4).
+                    .accessibilityAddTraits(model.volumeDetails == nil ? [] : .isButton)
+                    .accessibilityAction(named: Text("Dettagli del volume")) {
+                        if model.volumeDetails != nil { volumeShown = true }
+                    }
             }
             ForEach(LargestElements.of(model.segments) { $0.size }) { segment in
                 let subject = SegmentTooltip.Subject(segment: segment, verdict: segment.node.flatMap { model.verdicts[$0] })
@@ -154,12 +160,15 @@ struct SunburstView: View {
     /// do there at the root (the center only goes up, and the root has no level above).
     @ViewBuilder
     private func diskHelp(_ geometry: ChartGeometry) -> some View {
-        if let disk = model.diskAtRoot {
+        if model.diskAtRoot != nil, let volume = model.volumeDetails {
+            // A click opens the volume's details (#37): at the root the center has nothing else to do.
             Circle()
                 .fill(.clear)
                 .contentShape(Circle())
                 .frame(width: 2 * geometry.centerRadius, height: 2 * geometry.centerRadius)
-                .help(Text(verbatim: disk.explanation(scanned: centerSize)))
+                .onTapGesture { volumeShown = true }
+                .help(Text("Dettagli del volume"))
+                .popover(isPresented: $volumeShown, arrowEdge: .bottom) { VolumePopover(details: volume) }
                 .position(geometry.center)
                 .accessibilityHidden(true)
         }

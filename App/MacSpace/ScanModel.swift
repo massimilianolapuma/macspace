@@ -94,6 +94,8 @@ final class ScanModel {
     private(set) var tilesSize: CGSize = .zero
     /// Whether the current (or last) scan is of the startup disk rather than a chosen folder.
     private(set) var scansStartupDisk = false
+    /// The shown tree's scan root.
+    @ObservationIgnored private(set) var shownRootPath = "/"
     /// The startup disk's used space and capacity, read when a startup-disk scan starts and again
     /// when it ends; nil for a folder scan, or when the volume does not report them.
     var disk: DiskUsage?
@@ -101,6 +103,15 @@ final class ScanModel {
     /// (while scanning, the scanned total would read as a progress towards it; after a cancel, the
     /// rest is not system space but simply not scanned). The breadcrumb must already show the root:
     /// going up sets `center` before the views catch up.
+    /// What the volume popover (`VolumePopover`) needs, where the disk's usage shows
+    /// (`diskAtRoot`): the volume to read (the startup disk's Data volume, which holds its
+    /// container), its name, what this scan counted and could not read.
+    var volumeDetails: VolumeDetails? {
+        guard diskAtRoot != nil, let root = breadcrumb.first else { return nil }
+        return VolumeDetails(path: scansStartupDisk ? "/System/Volumes/Data" : shownRootPath, name: root.name,
+                             counted: root.size, unreadable: unreadableFolders)
+    }
+
     var diskAtRoot: DiskUsage? {
         // `isScanning` first: while scanning, `phase` (updated on every tick) is not read.
         guard !isScanning, case let .done(summary) = phase, !summary.wasCancelled,
@@ -480,7 +491,8 @@ final class ScanModel {
         lastUsedRequested = []
         lastUsedRest?.cancel()
         scansStartupDisk = startupDisk
-        disk = startupDisk ? DiskUsage.startupDisk() : nil
+        shownRootPath = Self.root(of: target).path
+        disk = DiskUsage.of(target)
         if !keepViews {
             segments = []
             tiles = []
@@ -526,7 +538,7 @@ final class ScanModel {
     private func finish(_ store: ScanStore, _ summary: ScanSummary, target: ScanTarget, startedAt: Date,
                         fullDiskAccess: Bool) async {
         // Read again: the disk kept changing while it was scanned.
-        if case .startupDisk = target { disk = DiskUsage.startupDisk() }
+        disk = DiskUsage.of(target)
         phase = .done(summary)
         await store.invalidateVerdicts()
         await refreshViews()
@@ -813,7 +825,18 @@ final class ScanModel {
     }
 }
 
-/// The startup disk's space as Finder shows it.
+/// What the volume popover shows a volume from (`ScanModel.volumeDetails`).
+struct VolumeDetails: Equatable {
+    /// A path on the volume (`VolumeInfo.read(volumeAt:)`).
+    let path: String
+    let name: String
+    /// What the scan counted on it.
+    let counted: UInt64
+    /// Folders the scan could not read.
+    let unreadable: Int
+}
+
+/// A volume's space as Finder shows it (the startup disk, or a mounted volume scanned whole).
 struct DiskUsage: Equatable {
     /// Capacity minus the space available for important usage: what Finder shows as used.
     let used: UInt64
@@ -823,9 +846,26 @@ struct DiskUsage: Equatable {
     static let maxProgress = 0.95
 
     /// "/"'s figures; nil when the volume does not report them.
-    static func startupDisk() -> DiskUsage? {
+    static func startupDisk() -> DiskUsage? { volume(at: "/") }
+
+    /// The figures of the volume `target` is the whole of (the startup disk, or a mounted
+    /// volume's root); nil for a folder, or when the volume does not report them.
+    @MainActor static func of(_ target: ScanTarget) -> DiskUsage? {
+        switch target {
+        case .startupDisk: return startupDisk()
+        case .folder:
+            let path = ScanModel.root(of: target).path
+            var fs = statfs()
+            guard statfs(path, &fs) == 0 else { return nil }
+            let mountPoint = withUnsafeBytes(of: &fs.f_mntonname) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return mountPoint == path ? volume(at: path) : nil
+        }
+    }
+
+    /// The figures of the volume holding `path`.
+    private static func volume(at path: String) -> DiskUsage? {
         let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityForImportantUsageKey]
-        guard let values = try? URL(filePath: "/").resourceValues(forKeys: keys),
+        guard let values = try? URL(filePath: path).resourceValues(forKeys: keys),
               let total = values.volumeTotalCapacity, let available = values.volumeAvailableCapacityForImportantUsage
         else { return nil }
         let capacity = UInt64(clamping: total)
