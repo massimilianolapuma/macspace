@@ -167,6 +167,17 @@ The checks run right before each move, in order, so that the copies of one group
 - "Almeno una copia resta";
 - the skip reasons "Cambiato dopo la ricerca" and "Ultima copia rimasta".
 
+## Amendments (build and final review)
+
+- **"Another copy stays" is judged at each move**, in order. Passing every copy of a group moves all but the last.
+  - If the kept original is edited or deleted after the search, one of the remaining identical copies may still go, and the last one stays, so the data is never lost.
+- **The 1 MB threshold is on the tree's allocated size.** A 999 999-byte file occupies more than 1 MB on disk.
+- **The access time is read before opening.** APFS moves it on open, not on read, and it is set back after hashing.
+  - Other processes on this Mac (indexing, security scanning) read new files within seconds anyway.
+- **A `.git` file also marks a project**, for worktrees and submodules (final review).
+- **The Trash sheet keeps the duplicates groups it opened with,** and refuses to move if the request changed meanwhile. A duplicates move never runs without the guard (final review I1).
+- **Copies' paths are shown from the analysed folder,** or from the home.
+
 ## Tests (Core)
 
 **`duplicateCandidates`:**
