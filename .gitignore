@@ -6,3 +6,5 @@ DerivedData/
 .swiftpm/
 .DS_Store
 build/
+# The owner's private notes, never published
+docs/macspace-audit.md
