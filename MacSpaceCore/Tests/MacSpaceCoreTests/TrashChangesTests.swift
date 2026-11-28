@@ -161,3 +161,57 @@ private func changed(_ fx: Fixture, _ rels: String...) -> FakeChangeHistory {
     #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
     #expect(moved.isEmpty)
 }
+
+// MARK: - Folders moved away and back (#34)
+
+/// Trashes the folder at `rel` and returns the outcome and what was moved.
+private func trashAt(_ rel: String, _ store: ScanStore, _ fx: Fixture, _ bin: Fixture,
+                     contentBudget: Duration = .seconds(10)) async throws -> (TrashOutcome, [String]) {
+    let id = try #require(await store.node(atPath: fx.root.path + "/" + rel))
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash([id], actions: actions, packages: noPackages, openFiles: nothingOpen,
+                                    expectedVerdicts: nil, mountPoints: MountTable.current,
+                                    contentBudget: contentBudget)
+    return (outcome, actions.moved)
+}
+
+/// The history's answer once `P/A` (`fx`) has been moved away and back: `P` and the temporary path
+/// changed, A's inode (the same before and after) moved.
+private func awayAndBackAnswer(_ fx: Fixture) throws -> FakeChangeHistory {
+    let p = fx.root.path + "/P"
+    let inode = try DirectoryReader.stat(path: p + "/A").inode
+    return FakeChangeHistory(answer: .folders([p, p + "/A.tmp/sub"], moved: [inode]))
+}
+
+/// Moves `P/A` away, puts a Photos library in it, moves it back.
+private func moveAwayAndBack(_ fx: Fixture) throws {
+    let p = fx.root.path + "/P"
+    try FileManager.default.moveItem(atPath: p + "/A", toPath: p + "/A.tmp")
+    try fx.file("P/A.tmp/sub/New.photoslibrary/x", bytes: 100)
+    try FileManager.default.moveItem(atPath: p + "/A.tmp", toPath: p + "/A")
+}
+
+@Test func trashSeesContentAddedWhileAFolderWasAway() async throws {
+    for target in ["P", "P/A"] {
+        let fx = try Fixture(); defer { fx.cleanup() }
+        let bin = try Fixture(); defer { bin.cleanup() }
+        try fx.file("P/A/sub/old.txt", bytes: 100)
+        let store = try await scanned(fx, history: try awayAndBackAnswer(fx))
+        try moveAwayAndBack(fx)
+        let (outcome, moved) = try await trashAt(target, store, fx, bin)
+        #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)], "\(target)")
+        #expect(moved.isEmpty, "\(target)")
+    }
+}
+
+/// Out of time while looking: unverified, never a move.
+@Test func movedWalkRespectsTheDeadline() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    let store = try await scanned(fx, history: try awayAndBackAnswer(fx))
+    try moveAwayAndBack(fx)
+    let (outcome, moved) = try await trashAt("P", store, fx, bin, contentBudget: .zero)
+    #expect(outcome.skipped.map(\.reason) == [.containsUnverified])
+    #expect(moved.isEmpty)
+}

@@ -181,3 +181,32 @@ final class SpyChangeHistory: ChangeHistory {
     }
     #expect(folders.contains(fx.root.path + "/a/sub"))
 }
+
+
+/// End to end, with the real history: a folder moved away, given a Photos library and moved back
+/// after the scan is caught through the history's answer (its inode as moved), not the fallback
+/// walk (#34).
+@Test func realHistoryCatchesContentAddedWhileAFolderWasAway() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    let spy = SpyChangeHistory()
+    let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: spy)
+    _ = await Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path)).scan(into: store)
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let p = fx.root.path + "/P"
+    try FileManager.default.moveItem(atPath: p + "/A", toPath: p + "/A.tmp")
+    try fx.file("P/A.tmp/sub/New.photoslibrary/x", bytes: 100)
+    try FileManager.default.moveItem(atPath: p + "/A.tmp", toPath: p + "/A")
+    let a = try #require(await store.node(atPath: p + "/A"))
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash([a], actions: actions, packages: FakePackageProbe(packages: []),
+                                    openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: nil)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(actions.moved.isEmpty)
+    guard case .folders(_, let moved) = try #require(spy.answers.withLock { $0[p + "/A"] }) else {
+        Issue.record("the history did not vouch for the folder: the fallback walk judged it")
+        return
+    }
+    #expect(!moved.isEmpty)
+}
