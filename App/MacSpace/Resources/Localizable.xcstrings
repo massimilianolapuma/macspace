@@ -211,6 +211,9 @@
     "Avanzo di un'app non più installata" : {
 
     },
+    "Avvio" : {
+
+    },
     "Avvio automatico di un programma non trovato: controlla prima di rimuoverlo" : {
 
     },
@@ -254,6 +257,9 @@
 
     },
     "Colori" : {
+
+    },
+    "Contati da MacSpace: %@" : {
 
     },
     "Contenuto del pannello" : {
@@ -301,6 +307,9 @@
     "Da controllare" : {
 
     },
+    "Dati" : {
+
+    },
     "Dati delle app e cache" : {
 
     },
@@ -325,6 +334,15 @@
     "Deseleziona" : {
 
     },
+    "Dettagli del volume" : {
+
+    },
+    "Dettagli del volume non disponibili" : {
+
+    },
+    "Dimensione delle istantanee non disponibile" : {
+
+    },
     "Disco: %@ occupati" : {
 
     },
@@ -341,6 +359,9 @@
 
     },
     "Elementi spostati nel Cestino in questa sessione" : {
+
+    },
+    "Eliminabile (gestito da macOS): ~%@" : {
 
     },
     "Eliminabili" : {
@@ -385,6 +406,9 @@
     "Gli elementi scelti non ci sono più o ora sono protetti." : {
 
     },
+    "Il Finder mostra disponibili %@: include lo spazio eliminabile." : {
+
+    },
     "Immagini disco e pacchetti che servivano per installare." : {
 
     },
@@ -403,6 +427,15 @@
     "Interrompi" : {
 
     },
+    "Istantanee locali: %lld" : {
+
+    },
+    "Istantanee locali: nessuna" : {
+
+    },
+    "Istantanee locali: non disponibili" : {
+
+    },
     "La situazione è cambiata: controlla di nuovo l'elenco" : {
 
     },
@@ -412,7 +445,13 @@
     "Le app le ricreano da sole quando servono." : {
 
     },
+    "Libero" : {
+
+    },
     "Libreria di Foto: libera spazio da Foto › Impostazioni › «Ottimizza spazio»" : {
+
+    },
+    "Memoria virtuale" : {
 
     },
     "Mostra %@ nel Cestino" : {
@@ -490,6 +529,9 @@
     "Normale" : {
 
     },
+    "Occupato" : {
+
+    },
     "OK" : {
 
     },
@@ -536,6 +578,9 @@
 
     },
     "Rifiutato per sicurezza" : {
+
+    },
+    "Ripristino" : {
 
     },
     "Scegli cartella…" : {
@@ -702,6 +747,9 @@
 
     },
     "recuperabili circa %@" : {
+
+    },
+    "Volumi" : {
 
     },
     "È cambiato dopo l'analisi" : {

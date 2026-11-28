@@ -38,7 +38,10 @@ private func parse(containers: Data?, snapshots: Data? = nil, device: String = "
     #expect(info.capacity == 994_610_155_520)
     let accounted = info.parts.reduce(UInt64(0)) { $0 + $1.bytes } + 277_737_693_184
     #expect(Double(accounted) / Double(info.capacity) > 0.99 && accounted <= info.capacity)
-    #expect(info.free == 299_700_000_000)
+    // Free is the container's own: with the volumes it makes up the capacity. Finder's figure counts
+    // the purgeable space as available too.
+    #expect(info.free == 277_737_693_184)
+    #expect(info.finderAvailable == 299_700_000_000)
     #expect(info.purgeable == 22_000_000_000)
     #expect(info.used == info.capacity - info.free)
 }
@@ -46,7 +49,8 @@ private func parse(containers: Data?, snapshots: Data? = nil, device: String = "
 @Test func parseWithUnknownDeviceKeepsTheBasics() {
     let info = parse(containers: ownersContainers, device: "disk99s1")
     #expect(info.parts.isEmpty)
-    #expect(info.capacity == 994_662_584_320 && info.free == 299_700_000_000)
+    #expect(info.capacity == 994_662_584_320 && info.free == 277_700_000_000)
+    #expect(info.finderAvailable == 299_700_000_000)
 }
 
 @Test func parseWithoutDiskutilKeepsTheBasics() {

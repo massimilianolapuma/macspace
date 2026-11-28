@@ -22,8 +22,11 @@ public struct VolumeInfo: Sendable, Equatable {
 
     /// The container's size, or the volume's total when its container is unknown.
     public var capacity: UInt64
-    /// Space available for important usage: the free space Finder shows.
+    /// Space no volume uses: the container's free space (with the volumes it makes up the
+    /// capacity), or the volume's available space when its container is unknown.
     public var free: UInt64
+    /// What Finder shows as available: the free space plus what macOS may purge.
+    public var finderAvailable: UInt64
     /// Space macOS may free by itself (caches, local snapshots): an estimate.
     public var purgeable: UInt64
     /// The container's volumes, largest first, the folded small ones last; empty when unknown.
@@ -42,7 +45,7 @@ public struct VolumeInfo: Sendable, Equatable {
     /// Missing or malformed data, or a device in no container, leaves only those figures.
     public static func parse(containers: Data?, snapshots: Data?, device: String, totalCapacity: UInt64,
                              availableForImportantUsage: UInt64, available: UInt64) -> VolumeInfo {
-        var info = VolumeInfo(capacity: totalCapacity, free: availableForImportantUsage,
+        var info = VolumeInfo(capacity: totalCapacity, free: available, finderAvailable: availableForImportantUsage,
                               purgeable: availableForImportantUsage > available ? availableForImportantUsage - available : 0,
                               parts: [], snapshots: snapshotNames(snapshots))
         guard let containers, let plist = try? PropertyListSerialization.propertyList(from: containers, format: nil),
@@ -51,6 +54,7 @@ public struct VolumeInfo: Sendable, Equatable {
                   (container["Volumes"] as? [[String: Any]])?.contains { $0["DeviceIdentifier"] as? String == device } ?? false
               }) else { return info }
         if let ceiling = number(container["CapacityCeiling"]), ceiling > 0 { info.capacity = ceiling }
+        if let free = number(container["CapacityFree"]), free <= info.capacity { info.free = free }
         var parts: [Part] = []
         var rest: UInt64 = 0
         for volume in container["Volumes"] as? [[String: Any]] ?? [] {

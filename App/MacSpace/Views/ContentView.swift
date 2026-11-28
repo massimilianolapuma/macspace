@@ -9,6 +9,9 @@ struct ContentView: View {
     /// The folder picked with "Scegli cartella…" and its display name, resolved once.
     @State private var chosenFolder: (url: URL, name: String)? = Self.rememberedFolder()
     @State private var choosingFolder = false
+    /// Mounted volumes the user can browse (external disks and the like), refreshed as volumes
+    /// come and go.
+    @State private var volumes: [(url: URL, name: String)] = []
     @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
@@ -81,6 +84,13 @@ struct ContentView: View {
                 model.updateEnvironment(safety.environment)
             }
             .task { safety.start() }
+            .task { volumes = Self.mountedVolumes() }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+                volumes = Self.mountedVolumes()
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+                volumes = Self.mountedVolumes()
+            }
             .task {
                 // The last target reopens from its snapshot, refreshed out of sight; without one,
                 // the window waits for "Analizza" as on a first launch.
@@ -200,6 +210,18 @@ struct ContentView: View {
                     EmptyView()
                 }
                 .pickerStyle(.inline)
+                if !volumes.isEmpty {
+                    Section("Volumi") {
+                        ForEach(volumes, id: \.url) { volume in
+                            Button {
+                                chosenFolder = volume
+                                target = .folder(volume.url)
+                            } label: {
+                                Label(volume.name, systemImage: "externaldrive")
+                            }
+                        }
+                    }
+                }
                 Divider()
                 Button("Scegli cartella…") { choosingFolder = true }
             } label: {
@@ -257,6 +279,19 @@ struct ContentView: View {
     private func startScan() {
         safety.rebuildApps()
         model.open(target, scanIfMissing: true)
+    }
+
+    /// Mounted volumes other than the startup disk and its system volumes, by name.
+    private static func mountedVolumes() -> [(url: URL, name: String)] {
+        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeLocalizedNameKey],
+                                                         options: [.skipHiddenVolumes]) ?? []
+        return urls.compactMap { url in
+            let path = url.path(percentEncoded: false)
+            guard path != "/", !path.hasPrefix("/System/Volumes/") else { return nil }
+            let name = (try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
+                ?? url.lastPathComponent
+            return (url, name)
+        }
     }
 
     /// Where the last target is remembered: "startupDisk", or a folder's path.
@@ -466,7 +501,8 @@ struct PathRowFacts: View {
         let atRoot = model.breadcrumb.count == 1
         // While a scan runs at the root, its bytes are the folder's total: no second figure.
         let total = showsTotal && !(model.isScanning && atRoot) ? model.breadcrumb.last?.size : nil
-        PathRowFactsContent(total: total, state: state(atRoot: atRoot), disk: showsTotal ? model.diskAtRoot : nil)
+        PathRowFactsContent(total: total, state: state(atRoot: atRoot), disk: showsTotal ? model.diskAtRoot : nil,
+                            volume: showsTotal ? model.volumeDetails : nil)
     }
 
     private func state(atRoot: Bool) -> PathRowFactsContent.State? {
@@ -525,6 +561,10 @@ struct PathRowFactsContent: View {
     let total: UInt64?
     let state: State?
     let disk: DiskUsage?
+    /// The volume the disk figure opens the details of (`VolumePopover`); nil: plain text.
+    var volume: VolumeDetails? = nil
+    @State private var volumeShown = false
+    @State private var diskHovered = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -547,11 +587,24 @@ struct PathRowFactsContent: View {
             }
             if let disk, let total {
                 separator
-                Text(verbatim: disk.line)
-                    .foregroundStyle(FusionPalette.secondaryText(scheme))
-                    .help(Text(verbatim: disk.explanation(scanned: total)))
-                    // Spoken with the total.
-                    .accessibilityHidden(true)
+                if let volume {
+                    Button { volumeShown = true } label: {
+                        Text(verbatim: disk.line)
+                            .underline(diskHovered)
+                            .foregroundStyle(FusionPalette.secondaryText(scheme))
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { diskHovered = $0 }
+                    .help(Text("Dettagli del volume"))
+                    .accessibilityLabel(Text("Dettagli del volume"))
+                    .popover(isPresented: $volumeShown, arrowEdge: .bottom) { VolumePopover(details: volume) }
+                } else {
+                    Text(verbatim: disk.line)
+                        .foregroundStyle(FusionPalette.secondaryText(scheme))
+                        .help(Text(verbatim: disk.explanation(scanned: total)))
+                        // Spoken with the total.
+                        .accessibilityHidden(true)
+                }
             }
         }
         .monospacedDigit()
