@@ -19,7 +19,23 @@ struct SuggestionsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.bottom, WindowLayout.windowMargin + WindowLayout.rowHeight)
         } else if model.suggestions.isEmpty || !model.scanSettled {
-            empty
+            // The duplicates search is offered even when nothing else is suggested (#42).
+            if model.canSearchDuplicates || model.duplicates != .idle {
+                // Scrolls: open groups and "Mostra tutti" can run past the window.
+                GeometryReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            empty
+                                .frame(minHeight: model.duplicates == .idle ? proxy.size.height * 0.6 : 160)
+                            DuplicatesSection(model: model)
+                                .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
+                                .padding(.bottom, WindowLayout.windowMargin)
+                        }
+                    }
+                }
+            } else {
+                empty
+            }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2 * WindowLayout.gap) {
@@ -33,6 +49,7 @@ struct SuggestionsView: View {
                     ForEach(model.suggestions) { suggestion in
                         SuggestionSection(model: model, suggestion: suggestion)
                     }
+                    DuplicatesSection(model: model)
                 }
                 .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
                 .padding(.vertical, WindowLayout.gap)

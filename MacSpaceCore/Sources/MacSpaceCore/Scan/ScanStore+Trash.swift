@@ -97,9 +97,9 @@ extension ScanStore {
     /// tests set one beforehand.
     func trash(_ ids: Set<NodeID>, actions: any DiskActions, packages: any PackageProbe,
                openFiles: @Sendable () -> OpenFileSet,
-               expectedVerdicts: [NodeID: SafetyVerdict]?) -> TrashOutcome {
+               expectedVerdicts: [NodeID: SafetyVerdict]?, keeping groups: [DuplicateGroup]? = nil) -> TrashOutcome {
         trash(ids, actions: actions, packages: packages, openFiles: openFiles, expectedVerdicts: expectedVerdicts,
-              mountPoints: MountTable.current)
+              mountPoints: MountTable.current, keeping: groups)
     }
 
     /// `trash` judged against `environment`, which the store keeps from then on: set and used in
@@ -107,17 +107,20 @@ extension ScanStore {
     /// can take its place between the two. The app passes the apps running right now (ruling R41).
     public func trash(_ ids: Set<NodeID>, environment: SafetyEnvironment, actions: any DiskActions,
                       packages: any PackageProbe, openFiles: @Sendable () -> OpenFileSet,
-                      expectedVerdicts: [NodeID: SafetyVerdict]?) -> TrashOutcome {
+                      expectedVerdicts: [NodeID: SafetyVerdict]?,
+                      keeping groups: [DuplicateGroup]? = nil) -> TrashOutcome {
         setEnvironment(environment)
         return trash(ids, actions: actions, packages: packages, openFiles: openFiles,
-                     expectedVerdicts: expectedVerdicts)
+                     expectedVerdicts: expectedVerdicts, keeping: groups)
     }
 
     /// `trash` with the mount table injectable for tests: `mountPoints` returns every mount-on
     /// path, or nil when they cannot be read. `contentBudget` bounds step 8 for the whole call.
     func trash(_ ids: Set<NodeID>, actions: any DiskActions, packages: any PackageProbe,
                openFiles: @Sendable () -> OpenFileSet, expectedVerdicts: [NodeID: SafetyVerdict]?,
-               mountPoints: () -> [String]?, contentBudget: Duration = .seconds(10)) -> TrashOutcome {
+               mountPoints: () -> [String]?, contentBudget: Duration = .seconds(10),
+               keeping groups: [DuplicateGroup]? = nil,
+               attributes: (String) -> FileAttributes? = { SystemFileContentReader().attributes($0) }) -> TrashOutcome {
         defer { verdictCache.removeAll() }
         let items = topMost(ids, keepingRemoved: true)
         var outcome = TrashOutcome()
@@ -134,7 +137,8 @@ extension ScanStore {
         }
         for id in items {
             let name = tree.name(id)
-            if let reason = blocker(id, check) {
+            if let reason = blocker(id, check)
+                ?? groups.flatMap({ duplicateBlocker(id, groups: $0, gone: [], attributes: attributes) }) {
                 outcome.skipped.append(TrashOutcome.Skipped(node: id, name: name, reason: reason))
                 continue
             }
@@ -162,15 +166,18 @@ extension ScanStore {
     /// now (it sets none): what the rows on screen show. What it says holds for the moment it ran;
     /// `trash` checks everything again before each move.
     public func trashPreview(_ ids: Set<NodeID>, packages: any PackageProbe, openFiles: @Sendable () -> OpenFileSet,
-                             expectedVerdicts: [NodeID: SafetyVerdict]?) -> [NodeID: TrashSkip] {
+                             expectedVerdicts: [NodeID: SafetyVerdict]?,
+                             keeping groups: [DuplicateGroup]? = nil) -> [NodeID: TrashSkip] {
         trashPreview(ids, packages: packages, openFiles: openFiles, expectedVerdicts: expectedVerdicts,
-                     mountPoints: MountTable.current)
+                     mountPoints: MountTable.current, keeping: groups)
     }
 
     /// `trashPreview` with the mount table and content budget injectable for tests, as `trash`'s.
     func trashPreview(_ ids: Set<NodeID>, packages: any PackageProbe, openFiles: @Sendable () -> OpenFileSet,
                       expectedVerdicts: [NodeID: SafetyVerdict]?, mountPoints: () -> [String]?,
-                      contentBudget: Duration = .seconds(10)) -> [NodeID: TrashSkip] {
+                      contentBudget: Duration = .seconds(10), keeping groups: [DuplicateGroup]? = nil,
+                      attributes: (String) -> FileAttributes? = { SystemFileContentReader().attributes($0) })
+        -> [NodeID: TrashSkip] {
         defer { verdictCache.removeAll() }
         let items = topMost(ids, keepingRemoved: true)
         switch trashGate(items, packages: packages, openFiles: openFiles, expectedVerdicts: expectedVerdicts,
@@ -181,8 +188,15 @@ extension ScanStore {
             return Dictionary(uniqueKeysWithValues: items.map { ($0, reason) })
         case let .ready(check):
             var blocked: [NodeID: TrashSkip] = [:]
+            // What `trash` would have moved by each item's turn, for the duplicates guard.
+            var wouldMove: Set<NodeID> = []
             for id in items {
-                if let reason = blocker(id, check) { blocked[id] = reason }
+                if let reason = blocker(id, check)
+                    ?? groups.flatMap({ duplicateBlocker(id, groups: $0, gone: wouldMove, attributes: attributes) }) {
+                    blocked[id] = reason
+                } else {
+                    wouldMove.insert(id)
+                }
             }
             return blocked
         }
@@ -224,6 +238,24 @@ extension ScanStore {
         return .ready(TrashCheck(open: open, packages: packages, mounts: MountTable.canonical(rawMounts),
                                  devices: allowedDevices(), changes: contentChanges(for: items), deadline: deadline,
                                  expectedVerdicts: expectedVerdicts))
+    }
+
+    /// The duplicates guard (#42), checked after steps 1–8 when `trash` moves copies a search found:
+    /// `id` must be a copy of one of `groups`, still the version that was hashed, and another copy of
+    /// its group must stay — not removed (nor in `gone`, what `trashPreview` would have moved by
+    /// then), and still its hashed version. Items go one by one, so the last copy never does.
+    func duplicateBlocker(_ id: NodeID, groups: [DuplicateGroup], gone: Set<NodeID>,
+                          attributes: (String) -> FileAttributes?) -> TrashSkip? {
+        guard let group = groups.first(where: { $0.copies.contains { $0.node == id } }),
+              let copy = group.copies.first(where: { $0.node == id }),
+              let now = attributes(copy.path), now.isSameVersion(as: copy.record)
+        else { return .changedSinceSearch }
+        let anotherStays = group.copies.contains { other in
+            other.node != id && !gone.contains(other.node) && contains(other.node)
+                && !tree.flags(other.node).contains(.removed)
+                && (attributes(other.path).map { $0.isSameVersion(as: other.record) } ?? false)
+        }
+        return anotherStays ? nil : .lastCopy
     }
 
     /// Steps 1–8 of `trash` for one item: the first failing one, or nil when it may move.

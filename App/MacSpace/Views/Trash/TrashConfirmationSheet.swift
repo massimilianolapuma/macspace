@@ -1,6 +1,12 @@
 import MacSpaceCore
 import SwiftUI
 
+/// Which request a confirmation sheet shows: its items, and the duplicates groups they came with.
+private struct TrashRequestID: Hashable {
+    let ids: [NodeID]
+    let duplicates: [NodeID]?
+}
+
 /// The Trash sheet: the confirmation while `pendingTrash` is set, then the result in its place.
 struct TrashSheet: View {
     let model: ScanModel
@@ -10,8 +16,9 @@ struct TrashSheet: View {
             if let report = model.trashReport {
                 TrashResultView(report: report) { model.trashReport = nil }
             } else if let ids = model.pendingTrash {
-                TrashConfirmationSheet(model: model, requested: ids)
-                    .id(ids)  // a new request starts afresh
+                // The duplicates groups go with the request they came with, never read later (#42).
+                TrashConfirmationSheet(model: model, requested: ids, keeping: model.pendingDuplicateGroups)
+                    .id(TrashRequestID(ids: ids, duplicates: model.pendingDuplicateGroups?.map(\.id)))
             }
         }
         .frame(width: 560)
@@ -29,6 +36,9 @@ struct TrashConfirmationSheet: View {
     let model: ScanModel
     /// What "Sposta nel Cestino…" asked for; resolved again when the sheet opens.
     let requested: [NodeID]
+    /// The duplicates groups of `requested` when it came from the duplicates section: the store
+    /// then keeps one copy of each (#42). Fixed for the sheet's life.
+    let keeping: [DuplicateGroup]?
     @Environment(\.colorScheme) private var scheme
 
     /// The rows, largest first, with the verdicts on show; nil until resolved.
@@ -333,7 +343,7 @@ struct TrashConfirmationSheet: View {
         let model = self.model
         let ids = found.map(\.id)
         await withTaskGroup(of: Check.self) { group in
-            group.addTask { .preview(await model.trashPreview(ids)) }
+            group.addTask { .preview(await model.trashPreview(ids, keeping: keeping)) }
             var queue = found.makeIterator()
             for _ in 0..<Self.estimateWidth {
                 guard let next = queue.next() else { break }
@@ -377,7 +387,7 @@ struct TrashConfirmationSheet: View {
         defer { refreshing -= 1 }
         previewRun += 1
         let run = previewRun
-        show(await model.trashPreview(ids), run: run)
+        show(await model.trashPreview(ids, keeping: keeping), run: run)
     }
 
     /// Puts preview `run`'s result on screen, unless a later preview started, the store changed or
@@ -486,7 +496,12 @@ struct TrashConfirmationSheet: View {
                 if let note = open[row.id] { return SkippedItem(node: row.id, name: row.name, reason: note) }
                 return nil
             }
-            let outcome = await model.trash(ids, expectedVerdicts: expected)
+            // Another request replaced this one meanwhile: this sheet no longer speaks for it.
+            guard model.pendingTrash == requested, model.pendingDuplicateGroups == keeping else {
+                moving = false
+                return
+            }
+            let outcome = await model.trash(ids, expectedVerdicts: expected, keeping: keeping)
             let moved = Set(outcome.moved.map(\.node))
             let skipped = outcome.skipped.map { SkippedItem(node: $0.node, name: $0.name, reason: $0.reason.text) }
             model.trashReport = TrashReport(moved: outcome.moved, skipped: skipped + leftOut,

@@ -142,7 +142,24 @@ final class ScanModel {
     /// Ticks the user changed in the suggestions; every other item is ticked when `preselected`.
     var suggestionTicks: [NodeID: Bool] = [:]
     /// Items "Sposta nel Cestino…" asked to move; the confirmation sheet shows them (nil: none).
-    var pendingTrash: [NodeID]?
+    /// Clearing it also clears `pendingDuplicateGroups`: the two go together.
+    var pendingTrash: [NodeID]? {
+        didSet { if pendingTrash == nil, pendingDuplicateGroups != nil { pendingDuplicateGroups = nil } }
+    }
+    /// The duplicates groups the pending move's copies belong to, when it came from the duplicates
+    /// section (#42): the store then keeps one copy of each (nil: an ordinary move).
+    var pendingDuplicateGroups: [DuplicateGroup]?
+
+    // Duplicates (#42, `ScanModel+Duplicates.swift`).
+
+    /// The duplicates search: not run, running, or its result for the shown tree.
+    var duplicates: DuplicatesState = .idle
+    /// Ticks the user changed in the duplicates section; every other copy follows `preselected`.
+    var duplicateTicks: [NodeID: Bool] = [:]
+    /// The running search.
+    @ObservationIgnored var duplicateTask: Task<Void, Never>?
+    /// Bumped by each search and reset: a result, or a progress report, of an older one never lands.
+    @ObservationIgnored var duplicateSearchNumber = 0
     /// The cloud items "Rimuovi copia locale…" asked about; the local-copy sheet shows them (nil: none).
     var pendingLocalCopy: [LocalCopy]?
     /// Whether the installed apps index is ready, so `~/Library` items have been judged.
@@ -517,6 +534,7 @@ final class ScanModel {
         suggestions = []
         suggestionTicks = [:]
         pendingTrash = nil
+        resetDuplicates()
         trashReport = nil
         storeGeneration += 1
         hasScan = true
@@ -680,6 +698,8 @@ final class ScanModel {
         let fullDiskAccess = FullDiskAccess.isGranted
         update = full || saved == nil ? .fullScan : .refresh
         updateProgress = nil
+        // Its copies are nodes of the tree this update replaces.
+        resetDuplicates()
         // The tree on screen says how big the new one will be: no array doubles while it fills.
         let size = await store?.treeSize()
         var reader: ListingReader?

@@ -31,6 +31,11 @@ public enum TrashSkip: Sendable, Hashable {
     case containsUnverified
     /// The scan is still running, so nothing was moved.
     case scanInProgress
+    /// A duplicate copy (#42) that is no longer the version the search hashed, or no copy of any
+    /// group given.
+    case changedSinceSearch
+    /// The last copy of its duplicates group still present and unchanged: it stays.
+    case lastCopy
     /// Checking or moving it failed; the message says why.
     case failed(String)
 }

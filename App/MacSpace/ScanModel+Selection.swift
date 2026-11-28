@@ -96,6 +96,12 @@ extension ScanModel {
         requestTrash { _ in Set(ids) }
     }
 
+    /// `requestTrash` for copies of the duplicates section: the sheet opens with `groups`, so the
+    /// store keeps one copy of each (#42).
+    func requestTrash(_ ids: [NodeID], keeping groups: [DuplicateGroup]) {
+        requestTrash({ _ in Set(ids) }, keeping: groups)
+    }
+
     /// "Sposta nel Cestino…" in the selection bar: the selection, once every pending change to it
     /// has landed.
     func requestTrashOfSelection() {
@@ -105,13 +111,14 @@ extension ScanModel {
     /// Waits for pending selection changes, then sets `pendingTrash` to what the store allows of
     /// `ids(selection)` now (`resolveSelection`: never protected, top-most, largest first), unless
     /// the scan or environment changed meanwhile or nothing is left.
-    private func requestTrash(_ ids: @escaping (Set<NodeID>) -> Set<NodeID>) {
+    private func requestTrash(_ ids: @escaping (Set<NodeID>) -> Set<NodeID>, keeping groups: [DuplicateGroup]? = nil) {
         guard let store, trashUnavailableReason == nil else { return }
         let previous = selectionWork
         Task {
             await previous?.value
             let resolved = await store.resolveSelection(ids(selection))
             guard store === self.store, trashUnavailableReason == nil, !resolved.ids.isEmpty else { return }
+            pendingDuplicateGroups = groups
             pendingTrash = resolved.ids
         }
     }
@@ -148,14 +155,23 @@ extension ScanModel {
 
     /// Whether `suggestion`'s items are the highlighted ones.
     func isHighlighted(_ suggestion: Suggestion) -> Bool {
-        !highlighted.isEmpty && highlighted == Set(suggestion.items.map(\.id))
+        isHighlighted(Set(suggestion.items.map(\.id)))
+    }
+
+    /// Whether exactly `ids` are the highlighted items.
+    func isHighlighted(_ ids: Set<NodeID>) -> Bool {
+        !highlighted.isEmpty && highlighted == ids
     }
 
     /// Outlines `suggestion`'s items wherever they are on screen, or stops when they already are
     /// highlighted. When none of them is on screen, shows the folder that holds them all.
     func toggleHighlight(_ suggestion: Suggestion) {
-        let ids = Set(suggestion.items.map(\.id))
-        guard !isHighlighted(suggestion) else {
+        toggleHighlight(Set(suggestion.items.map(\.id)))
+    }
+
+    /// `toggleHighlight` for any items: a suggestion's, or the duplicates section's copies.
+    func toggleHighlight(_ ids: Set<NodeID>) {
+        guard !isHighlighted(ids) else {
             highlighted = []
             return
         }

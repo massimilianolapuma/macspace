@@ -1,0 +1,194 @@
+import Darwin
+import Foundation
+import Testing
+@testable import MacSpaceCore
+
+/// Duplicate candidates (#42) and the Trash guard for duplicates.
+
+private func duplicatesEnvironment(_ fx: Fixture) -> SafetyEnvironment {
+    SafetyEnvironment(home: fx.root.path, apps: .empty, runningBundleIDs: [], runningAppPaths: [],
+                      syncedHomeFolders: [], now: UInt32(time(nil)),
+                      isWritable: { _ in true }, isUbiquitous: { _ in false })
+}
+
+private func scannedStore(_ fx: Fixture) async throws -> ScanStore {
+    let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: FakeChangeHistory())
+    _ = await Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path), maxConcurrency: 1).scan(into: store)
+    await store.setEnvironment(duplicatesEnvironment(fx))
+    return store
+}
+
+private func nodeID(_ store: ScanStore, _ fx: Fixture, _ rel: String) async throws -> NodeID {
+    try #require(await store.node(atPath: fx.root.path + "/" + rel))
+}
+
+private func relative(_ fx: Fixture, _ candidates: [DuplicateCandidate]) -> [String] {
+    candidates.map { String($0.path.dropFirst(fx.root.path.count + 1)) }.sorted()
+}
+
+// MARK: - Candidates
+
+@Test func candidatesKeepLargeFiles() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let a = try fx.file("a/x.bin", bytes: 2_000_000)
+    try fx.file("b/x.bin", bytes: 2_000_000)
+    try fx.file("small.bin", bytes: 900_000)  // allocated in 4 KiB blocks: stays under 1 MB
+    try fx.file("node_modules/m.bin", bytes: 2_000_000)
+    try fx.file("p/.git/objects/o.bin", bytes: 2_000_000)
+    try fx.file("build/b.bin", bytes: 2_000_000)
+    try fx.hardLink("c/x.bin", to: a)
+    let store = try await scannedStore(fx)
+
+    let candidates = await store.duplicateCandidates()
+    // The hard link is the same file as a/x.bin: listed once, whichever name the scan counted.
+    let paths = relative(fx, candidates)
+    #expect(paths == ["a/x.bin", "b/x.bin"] || paths == ["b/x.bin", "c/x.bin"])
+    #expect(Set(candidates.map(\.inode)).count == 2)
+}
+
+@Test func candidatesMarkProjects() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("proj/.git/HEAD", bytes: 10)
+    try fx.file("proj/src/data.bin", bytes: 2_000_000)
+    try fx.file("a/x.bin", bytes: 2_000_000)
+    let store = try await scannedStore(fx)
+
+    let candidates = await store.duplicateCandidates()
+    let byPath = Dictionary(uniqueKeysWithValues: candidates.map { (String($0.path.dropFirst(fx.root.path.count + 1)), $0) })
+    #expect(byPath["proj/src/data.bin"]?.inProject == true)
+    #expect(byPath["a/x.bin"]?.inProject == false)
+}
+
+@Test func candidatesMarkWorktreeProjects() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    // A git worktree or submodule: `.git` is a file pointing at the repository.
+    try fx.write("wt/.git", data: Data("gitdir: /elsewhere/.git/worktrees/wt\n".utf8))
+    try fx.file("wt/src/data.bin", bytes: 2_000_000)
+    let store = try await scannedStore(fx)
+
+    let candidates = await store.duplicateCandidates()
+    #expect(candidates.first { $0.path.hasSuffix("/wt/src/data.bin") }?.inProject == true)
+}
+
+@Test func candidatesSkipProtectedAndDataless() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/x.bin", bytes: 2_000_000)
+    try fx.file("cloud/placeholder.bin", bytes: 2_000_000)
+    try fx.file("X.app/Contents/big.bin", bytes: 2_000_000)
+    let store = try await scannedStore(fx)
+    await store.markDataless(try await nodeID(store, fx, "cloud/placeholder.bin"))
+
+    let candidates = await store.duplicateCandidates()
+    #expect(relative(fx, candidates) == ["a/x.bin"])
+    #expect(candidates.allSatisfy { $0.level != .protected })
+}
+
+@Test func candidatesEmptyBeforeScanFinished() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/x.bin", bytes: 2_000_000)
+    let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: FakeChangeHistory())
+    #expect(await store.duplicateCandidates().isEmpty)
+}
+
+// MARK: - Trash guard
+
+private let noPackageProbe = FakePackageProbe(packages: [])
+private let noneOpen: @Sendable () -> OpenFileSet = { OpenFileSet(paths: []) }
+
+private func randomBytes(_ count: Int) -> Data {
+    var generator = SystemRandomNumberGenerator()
+    return Data((0..<count).map { _ in UInt8.random(in: 0...255, using: &generator) })
+}
+
+/// Three identical 2 MB copies — `Documents/a.bin` (the original), `Downloads/a.bin` and
+/// `Desktop/a.bin` — scanned and searched.
+private func searchedCopies() async throws -> (Fixture, ScanStore, DuplicateGroup) {
+    let fx = try Fixture()
+    let data = randomBytes(2_000_000)
+    try fx.write("Documents/a.bin", data: data)
+    try fx.write("Downloads/a.bin", data: data)
+    try fx.write("Desktop/a.bin", data: data)
+    try fx.file("misc/extra.bin", bytes: 100_000)
+    let store = try await scannedStore(fx)
+    let search = await DuplicateFinder.find(await store.duplicateCandidates(), home: fx.root.path,
+                                            reader: SystemFileContentReader(), progress: { _ in })
+    let group = try #require(search.groups.first)
+    #expect(group.copies.count == 3)
+    #expect(group.original.path.hasSuffix("/Documents/a.bin"))
+    return (fx, store, group)
+}
+
+private func rewrite(_ path: String) throws {
+    var data = try Data(contentsOf: URL(filePath: path))
+    data[0] ^= 0xFF
+    try data.write(to: URL(filePath: path))
+}
+
+@Test func guardKeepsOneCopy() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let ids = Set(group.copies.map(\.node))
+
+    let preview = await store.trashPreview(ids, packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                           keeping: [group])
+    let outcome = await store.trash(ids, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 2)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+    let kept = try #require(outcome.skipped.first?.node)
+    #expect(FileManager.default.fileExists(atPath: try #require(group.copies.first { $0.node == kept }).path))
+    // The preview tells the same story before anything moves.
+    #expect(preview == [kept: .lastCopy])
+}
+
+@Test func guardKeptCopyEdited() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try rewrite(group.original.path)
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    let outcome = await store.trash(others, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    // The edited original no longer holds this data: one of the two others must stay.
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func guardKeptCopyDeleted() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try FileManager.default.removeItem(atPath: group.original.path)
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    let outcome = await store.trash(others, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func guardChangedSinceSearch() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let changed = group.copies[1]
+    let other = group.copies[2]
+    try rewrite(changed.path)
+
+    let outcome = await store.trash([changed.node, other.node], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                    keeping: [group])
+    #expect(outcome.moved.map(\.node) == [other.node])
+    #expect(outcome.skipped.map(\.node) == [changed.node])
+    #expect(outcome.skipped.map(\.reason) == [.changedSinceSearch])
+}
+
+@Test func guardRefusesItemsOutsideTheGroups() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let extra = try await nodeID(store, fx, "misc/extra.bin")
+
+    let outcome = await store.trash([extra], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                    keeping: [group])
+    #expect(outcome.moved.isEmpty)
+    #expect(outcome.skipped.map(\.reason) == [.changedSinceSearch])
+}

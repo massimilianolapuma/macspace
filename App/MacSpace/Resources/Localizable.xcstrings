@@ -19,7 +19,13 @@
     "%@ occupati: parte dello spazio è condivisa con copie APFS, la stima è per difetto" : {
 
     },
+    "%@ recuperabili" : {
+
+    },
     "%@: MacSpace non può rimuovere la copia locale. Nel Finder usa «Rimuovi download»." : {
+
+    },
+    "%lld copie" : {
 
     },
     "%lld di %lld" : {
@@ -47,6 +53,9 @@
         }
       }
     },
+    "%lld file non leggibili" : {
+
+    },
     "%lld selezionati" : {
       "localizations" : {
         "it" : {
@@ -68,6 +77,9 @@
           }
         }
       }
+    },
+    "(originale)" : {
+
     },
     "+%lld altri" : {
       "localizations" : {
@@ -110,6 +122,9 @@
 
     },
     "Aggiornato" : {
+
+    },
+    "Almeno una copia resta" : {
 
     },
     "altre %lld app" : {
@@ -170,6 +185,9 @@
 
     },
     "Annulla" : {
+
+    },
+    "Aperto" : {
 
     },
     "Aperto dai processi %@" : {
@@ -250,6 +268,9 @@
     "Cambiato dopo l'analisi" : {
 
     },
+    "Cambiato dopo la ricerca" : {
+
+    },
     "Cartella essenziale del Mac o dell'utente" : {
 
     },
@@ -260,6 +281,18 @@
 
     },
     "Cartelle intermedie" : {
+
+    },
+    "Cerca" : {
+
+    },
+    "Cerca di nuovo" : {
+
+    },
+    "Cerca duplicati…" : {
+
+    },
+    "Chiuso" : {
 
     },
     "Colori" : {
@@ -364,6 +397,9 @@
     "Documenti" : {
 
     },
+    "Duplicati" : {
+
+    },
     "Elementi" : {
 
     },
@@ -451,6 +487,9 @@
     "Istantanee locali: non disponibili" : {
 
     },
+    "La ricerca legge il contenuto dei file: può richiedere alcuni minuti e scaldare il Mac. Continuare?" : {
+
+    },
     "La situazione è cambiata: controlla di nuovo l'elenco" : {
 
     },
@@ -499,6 +538,9 @@
     "Nascosto" : {
 
     },
+    "Nessun duplicato di almeno 1 MB" : {
+
+    },
     "Nessun elemento" : {
 
     },
@@ -536,6 +578,9 @@
 
     },
     "Non leggibile" : {
+
+    },
+    "non occupano spazio doppio" : {
 
     },
     "Non più nel Cestino" : {
@@ -614,6 +659,12 @@
 
     },
     "Restano nel cloud: si libera solo lo spazio su questo Mac." : {
+
+    },
+    "Ricerca dei duplicati… %@ di %@" : {
+
+    },
+    "Ricerca interrotta: i risultati possono essere incompleti" : {
 
     },
     "Rifiutato per sicurezza" : {
@@ -756,6 +807,12 @@
 
     },
     "Treemap" : {
+
+    },
+    "Trova file identici di almeno 1 MB. Legge il contenuto dei file." : {
+
+    },
+    "Ultima copia rimasta" : {
 
     },
     "Ultimi 6 mesi" : {
