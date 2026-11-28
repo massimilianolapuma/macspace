@@ -18,11 +18,12 @@ extension ScanStore {
             tree.forEachChild(of: directory) { child in
                 let flags = tree.flags(child)
                 guard !flags.contains(.removed) else { return }
-                switch tree.kind(child) {
+                let kind = tree.kind(child)
+                // A repository's `.git` folder, or the `.git` file of a worktree or submodule.
+                if tree.name(child) == ".git" { holdsGit = true }
+                switch kind {
                 case .directory:
-                    let name = tree.name(child)
-                    if name == ".git" { holdsGit = true }
-                    if !SafetyRules.duplicateSkippedFolders.contains(name) { folders.append(child) }
+                    if !SafetyRules.duplicateSkippedFolders.contains(tree.name(child)) { folders.append(child) }
                 case .file:
                     if tree.size(child) >= SafetyRules.duplicateMinSize,
                        !flags.contains(.dataless), !flags.contains(.hardLinkDuplicate) {

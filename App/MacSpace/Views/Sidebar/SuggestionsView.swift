@@ -21,11 +21,17 @@ struct SuggestionsView: View {
         } else if model.suggestions.isEmpty || !model.scanSettled {
             // The duplicates search is offered even when nothing else is suggested (#42).
             if model.canSearchDuplicates || model.duplicates != .idle {
-                VStack(spacing: 0) {
-                    empty
-                    DuplicatesSection(model: model)
-                        .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
-                        .padding(.bottom, WindowLayout.windowMargin)
+                // Scrolls: open groups and "Mostra tutti" can run past the window.
+                GeometryReader { proxy in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            empty
+                                .frame(minHeight: model.duplicates == .idle ? proxy.size.height * 0.6 : 160)
+                            DuplicatesSection(model: model)
+                                .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
+                                .padding(.bottom, WindowLayout.windowMargin)
+                        }
+                    }
                 }
             } else {
                 empty

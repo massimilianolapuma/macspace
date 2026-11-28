@@ -59,6 +59,17 @@ private func relative(_ fx: Fixture, _ candidates: [DuplicateCandidate]) -> [Str
     #expect(byPath["a/x.bin"]?.inProject == false)
 }
 
+@Test func candidatesMarkWorktreeProjects() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    // A git worktree or submodule: `.git` is a file pointing at the repository.
+    try fx.write("wt/.git", data: Data("gitdir: /elsewhere/.git/worktrees/wt\n".utf8))
+    try fx.file("wt/src/data.bin", bytes: 2_000_000)
+    let store = try await scannedStore(fx)
+
+    let candidates = await store.duplicateCandidates()
+    #expect(candidates.first { $0.path.hasSuffix("/wt/src/data.bin") }?.inProject == true)
+}
+
 @Test func candidatesSkipProtectedAndDataless() async throws {
     let fx = try Fixture(); defer { fx.cleanup() }
     try fx.file("a/x.bin", bytes: 2_000_000)

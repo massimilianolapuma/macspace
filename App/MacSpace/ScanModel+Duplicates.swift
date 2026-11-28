@@ -64,6 +64,8 @@ extension ScanModel {
         duplicateSearchNumber += 1
         if duplicates != .idle { duplicates = .idle }
         if !duplicateTicks.isEmpty { duplicateTicks = [:] }
+        // A pending move of copies goes with them: its sheet closes (and its groups with it).
+        if pendingDuplicateGroups != nil { pendingTrash = nil }
         pendingDuplicateGroups = nil
     }
 
