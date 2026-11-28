@@ -8,8 +8,8 @@ struct FakeChangeHistory: ChangeHistory {
 
     func baseline(devices: Set<Int32>) -> ChangeBaseline? { start }
 
-    func changes(since baseline: ChangeBaseline, under paths: [String],
-                 devices: [String: Int32]) -> [String: PathChanges] {
+    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                 within scope: String?) -> [String: PathChanges] {
         Dictionary(paths.map { ($0, answer) }, uniquingKeysWith: { a, _ in a })
     }
 }

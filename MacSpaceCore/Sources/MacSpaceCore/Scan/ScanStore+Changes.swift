@@ -19,7 +19,10 @@ extension ScanStore {
         for path in paths.values {
             if let entry = try? DirectoryReader.stat(path: path) { devices[path] = entry.device }
         }
-        let answers = history.changes(since: baseline, under: Array(paths.values), devices: devices)
+        // Read from the scan root: a folder above an item that went away and came back is only seen
+        // from there (#34, review C1).
+        let answers = history.changes(since: baseline, under: Array(paths.values), devices: devices,
+                                      within: tree.path(of: FileTree.root))
         return paths.mapValues { answers[$0] ?? .untrusted }
     }
 
@@ -29,7 +32,7 @@ extension ScanStore {
     func contentBlocker(_ id: NodeID, path: String, changes: PathChanges?, devices: Set<Int32>,
                         deadline: ContinuousClock.Instant) -> TrashSkip? {
         guard ContinuousClock.now < deadline else { return .containsUnverified }
-        guard case .folders(let folders) = changes ?? .untrusted else {
+        guard case let .folders(folders, moved) = changes ?? .untrusted else {
             // The whole folder, as new content; the folder itself was judged by step 3.
             return walk(path, context: tree.context(id), flags: tree.flags(id), devices: devices, deadline: deadline)
         }
@@ -51,7 +54,41 @@ extension ScanStore {
                 return reason
             }
         }
+        // A folder moved away and back keeps its path and inode: only its inode says its contents
+        // may have changed (#34). Each such folder at or below the item is judged on disk, whole.
+        guard !moved.isEmpty else { return nil }
+        guard let movedFolders = movedFolders(in: id, withInodeIn: moved, deadline: deadline) else {
+            return .containsUnverified
+        }
+        for node in movedFolders {
+            if let reason = walk(tree.path(of: node), context: tree.context(node), flags: tree.flags(node),
+                                 devices: devices, deadline: deadline) {
+                return reason
+            }
+        }
         return nil
+    }
+
+    /// The directories at or below `id` (itself included) whose inode is known (non-zero) and in
+    /// `inodes`, outermost first; nil when `deadline` passes while looking.
+    private func movedFolders(in id: NodeID, withInodeIn inodes: Set<UInt64>,
+                              deadline: ContinuousClock.Instant) -> [NodeID]? {
+        var found: [NodeID] = []
+        var stack = [id]
+        var visited = 0
+        while let node = stack.popLast() {
+            visited += 1
+            if visited % 4096 == 0, ContinuousClock.now >= deadline { return nil }
+            guard tree.kind(node) == .directory, !tree.flags(node).contains(.removed) else { continue }
+            let inode = tree.inode(node)
+            if inode != 0, inodes.contains(inode) {
+                // Walked whole from here: what is below needs no walk of its own.
+                found.append(node)
+                continue
+            }
+            tree.forEachChild(of: node) { stack.append($0) }
+        }
+        return found
     }
 
     /// A changed folder at `path` (at or below the item `item`) that the tree does not hold as

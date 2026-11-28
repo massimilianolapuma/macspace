@@ -12,7 +12,7 @@ private func save(_ store: ScanStore, _ fx: Fixture, startedAt: UInt32 = UInt32(
 
 /// Rebuilds `fx` from `saved`, reading from disk the folders in `changed` (relative; "" is the
 /// root) and whatever cannot be vouched for. Returns the store and the folders read from disk.
-private func refresh(_ fx: Fixture, _ saved: SavedScan, changed: [String],
+private func refresh(_ fx: Fixture, _ saved: SavedScan, changed: [String], moved: Set<UInt64> = [],
                      history: any ChangeHistory = FakeChangeHistory()) async throws -> (ScanStore, Set<String>) {
     let read = Mutex<Set<String>>([])
     let disk: ListingReader = { request throws(DirectoryReadError) in
@@ -23,7 +23,7 @@ private func refresh(_ fx: Fixture, _ saved: SavedScan, changed: [String],
     let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, now: UInt32(time(nil)),
                           history: history)
     let scanner = Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path), maxConcurrency: 1,
-                          listing: saved.listingReader(changed: paths, disk: disk))
+                          listing: saved.listingReader(changed: paths, moved: moved, disk: disk))
     _ = await scanner.scan(into: store)
     let relative = read.withLock { $0 }.map { $0 == fx.root.path ? "" : String($0.dropFirst(fx.root.path.count + 1)) }
     return (store, Set(relative))
@@ -178,7 +178,8 @@ private final class RecordingHistory: ChangeHistory, @unchecked Sendable {
         calls.withLock { $0.append("baseline") }
         return current
     }
-    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32]) -> [String: PathChanges] {
+    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                 within scope: String?) -> [String: PathChanges] {
         calls.withLock { $0.append("changes") }
         return Dictionary(uniqueKeysWithValues: paths.map { ($0, answer) })
     }
@@ -224,4 +225,47 @@ private final class RecordingHistory: ChangeHistory, @unchecked Sendable {
     _ = await Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path)).scan(into: store, baseline: given)
     let saved = await store.savedScan(target: .startupDisk, startedAt: 0, hadFullDiskAccess: true)
     #expect(saved.baseline == given)
+}
+
+
+// MARK: - Folders moved away and back (#34)
+
+@Test func refreshRereadsAFolderMovedAwayAndBack() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    let saved = await save(try await scannedStore(fx), fx)
+    let p = fx.root.path + "/P"
+    let inode = try DirectoryReader.stat(path: p + "/A").inode
+    try FileManager.default.moveItem(atPath: p + "/A", toPath: p + "/A.tmp")
+    try fx.file("P/A.tmp/sub/New.photoslibrary/x", bytes: 100)
+    try FileManager.default.moveItem(atPath: p + "/A.tmp", toPath: p + "/A")
+    let (store, read) = try await refresh(fx, saved, changed: ["P", "P/A.tmp/sub"], moved: [inode])
+    #expect(read.isSuperset(of: ["P", "P/A", "P/A/sub"]))
+    #expect(await store.node(atPath: p + "/A/sub/New.photoslibrary/x") != nil)
+}
+
+@Test func refreshRereadsAFolderPutBack() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let away = try Fixture(); defer { away.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    let saved = await save(try await scannedStore(fx), fx)
+    let p = fx.root.path + "/P"
+    let inode = try DirectoryReader.stat(path: p + "/A").inode
+    // Out of the scanned folder and back, as "Put Back" from the Trash: only the move out and the
+    // move back are inside the root (`P` changed, `A` renamed).
+    try FileManager.default.moveItem(atPath: p + "/A", toPath: away.root.path + "/A")
+    try away.file("A/sub/New.photoslibrary/x", bytes: 100)
+    try FileManager.default.moveItem(atPath: away.root.path + "/A", toPath: p + "/A")
+    let (store, read) = try await refresh(fx, saved, changed: ["P"], moved: [inode])
+    #expect(read.isSuperset(of: ["P", "P/A", "P/A/sub"]))
+    #expect(await store.node(atPath: p + "/A/sub/New.photoslibrary/x") != nil)
+}
+
+@Test func planCarriesMoved() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/f", bytes: 10)
+    let store = try await scannedStore(fx)
+    let saved = await save(store, fx)
+    #expect(plan(saved, history: FakeChangeHistory(answer: .folders(["/x"], moved: [5])))
+            == .incremental(changed: ["/x"], moved: [5]))
 }
