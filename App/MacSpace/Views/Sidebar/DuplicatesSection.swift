@@ -294,7 +294,7 @@ private struct DuplicateCopyRow: View {
                 .accessibilityHidden(true)
             Button { model.reveal(copy.node) } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: Self.displayPath(copy.path))
+                    Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
                         .lineLimit(1)
                         .truncationMode(.head)
                         .foregroundStyle(FusionPalette.primaryText(scheme))
@@ -322,7 +322,7 @@ private struct DuplicateCopyRow: View {
         )
         .onHover { hovering = $0 }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(Text(verbatim: Self.displayPath(copy.path)))
+        .accessibilityLabel(Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath)))
         .accessibilityValue(Text(verbatim: [ticked ? String(localized: "Spuntato") : String(localized: "Non spuntato"),
                                             copy.node == group.original.node ? String(localized: "(originale)") : nil]
             .compactMap { $0 }.joined(separator: ", ")))
@@ -332,14 +332,17 @@ private struct DuplicateCopyRow: View {
         }
     }
 
-    /// The path as the Finder names it (localized folder names), from the home when it is inside.
-    static func displayPath(_ path: String) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        let shown = FileManager.default.componentsToDisplay(forPath: path) ?? path.split(separator: "/").map(String.init)
-        guard path.hasPrefix(home + "/"),
-              let homeShown = FileManager.default.componentsToDisplay(forPath: home) else {
-            return shown.joined(separator: "/")
+    /// The path as the Finder names it (localized folder names), from the analysed folder when it
+    /// is inside it, else from the home when it is inside that: the part that tells copies apart.
+    static func displayPath(_ path: String, root: String) -> String {
+        let fm = FileManager.default
+        let shown = fm.componentsToDisplay(forPath: path) ?? path.split(separator: "/").map(String.init)
+        let home = fm.homeDirectoryForCurrentUser.path
+        for base in [root, home] where base != "/" && path.hasPrefix(base + "/") {
+            if let baseShown = fm.componentsToDisplay(forPath: base), baseShown.count < shown.count {
+                return shown.dropFirst(baseShown.count).joined(separator: "/")
+            }
         }
-        return shown.dropFirst(homeShown.count).joined(separator: "/")
+        return shown.joined(separator: "/")
     }
 }
