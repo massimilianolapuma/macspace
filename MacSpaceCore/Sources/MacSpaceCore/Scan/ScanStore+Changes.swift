@@ -19,7 +19,10 @@ extension ScanStore {
         for path in paths.values {
             if let entry = try? DirectoryReader.stat(path: path) { devices[path] = entry.device }
         }
-        let answers = history.changes(since: baseline, under: Array(paths.values), devices: devices)
+        // Read from the scan root: a folder above an item that went away and came back is only seen
+        // from there (#34, review C1).
+        let answers = history.changes(since: baseline, under: Array(paths.values), devices: devices,
+                                      within: tree.path(of: FileTree.root))
         return paths.mapValues { answers[$0] ?? .untrusted }
     }
 

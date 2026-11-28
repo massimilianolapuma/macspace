@@ -215,3 +215,19 @@ private func moveAwayAndBack(_ fx: Fixture) throws {
     #expect(outcome.skipped.map(\.reason) == [.containsUnverified])
     #expect(moved.isEmpty)
 }
+
+
+/// Trashing something inside the folder that went away and back (review C1): the history cannot
+/// vouch for it, so it is walked on disk.
+@Test func trashBelowAFolderThatWasAwayWalksIt() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    // What the real history answers for P/A/sub once P/A went away and back (see
+    // `movedAncestorUntrustsThePath`).
+    let store = try await scanned(fx, history: FakeChangeHistory(answer: .untrusted))
+    try moveAwayAndBack(fx)
+    let (outcome, moved) = try await trashAt("P/A/sub", store, fx, bin)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(moved.isEmpty)
+}

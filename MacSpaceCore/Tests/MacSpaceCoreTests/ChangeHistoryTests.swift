@@ -108,6 +108,49 @@ import Testing
                 == .folders(["/v/a/d"], moved: [7]))
     }
 
+    /// A directory above the asked path moved away and back (review C1): what is below it may
+    /// have changed without any event at or below the path, so the path cannot be vouched for.
+    @Test func movedAncestorUntrustsThePath() {
+        let moved = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsDir)
+        let events = [Event(path: "/private/v/P/A", flags: moved, inode: 7),
+                      Event(path: "/private/v/P", flags: 0)]
+        #expect(SystemChangeHistory.changes(at: "/v/P/A/sub", real: "/private/v/P/A/sub", in: events) == .untrusted)
+        // Spelled in another case or Unicode form, too.
+        let upper = [Event(path: "/private/v/p/a", flags: moved, inode: 7)]
+        #expect(SystemChangeHistory.changes(at: "/v/P/A/sub", real: "/private/v/P/A/sub", in: upper) == .untrusted)
+        // A moved sibling says nothing about the path.
+        let sibling = [Event(path: "/private/v/P/B", flags: moved, inode: 8)]
+        #expect(SystemChangeHistory.changes(at: "/v/P/A/sub", real: "/private/v/P/A/sub", in: sibling)
+                == .folders([]))
+    }
+
+    /// Folding raw file-level events (review I2, I3).
+    @Test func collectorFoldsEvents() {
+        typealias Raw = SystemChangeHistory.RawEvent
+        let file = FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile | kFSEventStreamEventFlagItemModified)
+        let mustScan = FSEventStreamEventFlags(kFSEventStreamEventFlagMustScanSubDirs | kFSEventStreamEventFlagItemIsFile)
+        let dropped = FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped)
+        func answer(_ batch: [Raw], at path: String) -> PathChanges {
+            let collector = SystemChangeHistory.Collector(cookieFolder: "/private/cookie")
+            collector.receive(batch)
+            return SystemChangeHistory.changes(at: path, real: path, in: collector.events())
+        }
+        // A file's event names its folder, not itself.
+        #expect(answer([Raw(path: "/v/a/f", flags: file, inode: 1)], at: "/v/a") == .folders(["/v/a"]))
+        // An event that does not say it is about a file names its own path too.
+        #expect(answer([Raw(path: "/v/a/d", flags: 0, inode: nil)], at: "/v/a") == .folders(["/v/a", "/v/a/d"]))
+        // An untrusting flag on a file untrusts at, above and below it, not a sibling.
+        #expect(answer([Raw(path: "/v/b/f", flags: mustScan, inode: nil)], at: "/v/b") == .untrusted)
+        #expect(answer([Raw(path: "/v/b/f", flags: mustScan, inode: nil)], at: "/v/a") == .folders([]))
+        // Dropped events under the cookie folder still untrust everything.
+        #expect(answer([Raw(path: "/private/cookie/x", flags: dropped, inode: nil)], at: "/v/a") == .untrusted)
+        // An event the stream gave no path for counts as dropped (review I1).
+        #expect(answer([SystemChangeHistory.rawEvent(item: nil, flags: file)], at: "/v/a") == .untrusted)
+        // Inode 0 is unknown, never moved.
+        let moved = FSEventStreamEventFlags(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsDir)
+        #expect(answer([Raw(path: "/v/a/d", flags: moved, inode: 0)], at: "/v/a") == .folders(["/v/a", "/v/a/d"]))
+    }
+
     @Test func suffixComparesByComponent() {
         #expect(SystemChangeHistory.suffix(of: "/a/b", under: "/a/b") == "")
         #expect(SystemChangeHistory.suffix(of: "/a/b/c", under: "/a/b") == "/c")
@@ -149,10 +192,13 @@ import Testing
 final class SpyChangeHistory: ChangeHistory {
     let real = SystemChangeHistory()
     let answers = Mutex<[String: PathChanges]>([:])
+    /// The `within` of each query (nil: none).
+    let scopes = Mutex<[String?]>([])
     func baseline(devices: Set<Int32>) -> ChangeBaseline? { real.baseline(devices: devices) }
-    func changes(since baseline: ChangeBaseline, under paths: [String],
-                 devices: [String: Int32]) -> [String: PathChanges] {
-        let result = real.changes(since: baseline, under: paths, devices: devices)
+    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                 within scope: String?) -> [String: PathChanges] {
+        scopes.withLock { $0.append(scope) }
+        let result = real.changes(since: baseline, under: paths, devices: devices, within: scope)
         answers.withLock { $0.merge(result) { _, new in new } }
         return result
     }
@@ -209,4 +255,29 @@ final class SpyChangeHistory: ChangeHistory {
         return
     }
     #expect(!moved.isEmpty)
+}
+
+/// End to end, with the real history (review C1): something inside a folder that went away and came
+/// back is trashed. The history must see the move above it, which only a stream watching from the
+/// scan root does; the trash then judges it on disk.
+@Test func realHistorySeesAFolderAboveThatWentAway() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("P/A/sub/old.txt", bytes: 100)
+    let spy = SpyChangeHistory()
+    let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: spy)
+    _ = await Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path)).scan(into: store)
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let p = fx.root.path + "/P"
+    try FileManager.default.moveItem(atPath: p + "/A", toPath: p + "/A.tmp")
+    try fx.file("P/A.tmp/sub/New.photoslibrary/x", bytes: 100)
+    try FileManager.default.moveItem(atPath: p + "/A.tmp", toPath: p + "/A")
+    let sub = try #require(await store.node(atPath: p + "/A/sub"))
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash([sub], actions: actions, packages: FakePackageProbe(packages: []),
+                                    openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: nil)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(actions.moved.isEmpty)
+    // Asked with the scan root as the stream's scope.
+    #expect(spy.scopes.withLock { $0 } == [fx.root.path])
 }

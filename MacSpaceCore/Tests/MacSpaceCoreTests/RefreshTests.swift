@@ -178,7 +178,8 @@ private final class RecordingHistory: ChangeHistory, @unchecked Sendable {
         calls.withLock { $0.append("baseline") }
         return current
     }
-    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32]) -> [String: PathChanges] {
+    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                 within scope: String?) -> [String: PathChanges] {
         calls.withLock { $0.append("changes") }
         return Dictionary(uniqueKeysWithValues: paths.map { ($0, answer) })
     }

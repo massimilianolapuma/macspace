@@ -33,8 +33,20 @@ public protocol ChangeHistory: Sendable {
     /// The history's position now, for `devices`; nil when none of them keeps a history.
     func baseline(devices: Set<Int32>) -> ChangeBaseline?
     /// One query for all `paths`; `devices[path]` is the device each lives on. Every path gets an
-    /// answer; anything that cannot be vouched for is `.untrusted`.
-    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32]) -> [String: PathChanges]
+    /// answer; anything that cannot be vouched for is `.untrusted`. `scope`, a folder holding the
+    /// paths (the scan root), is where the history is read from: only then are moves of the
+    /// folders between it and a path seen (a directory above a path that went away and came back
+    /// untrusts the path).
+    func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                 within scope: String?) -> [String: PathChanges]
+}
+
+extension ChangeHistory {
+    /// `changes(since:under:devices:within:)`, read from the paths themselves.
+    public func changes(since baseline: ChangeBaseline, under paths: [String],
+                        devices: [String: Int32]) -> [String: PathChanges] {
+        changes(since: baseline, under: paths, devices: devices, within: nil)
+    }
 }
 
 /// `ChangeHistory` from the FSEvents service: the per-volume history every Mac keeps, which needs
@@ -72,8 +84,8 @@ public struct SystemChangeHistory: ChangeHistory {
         return uuids.isEmpty ? nil : ChangeBaseline(eventID: id, deviceUUIDs: uuids)
     }
 
-    public func changes(since baseline: ChangeBaseline, under paths: [String],
-                        devices: [String: Int32]) -> [String: PathChanges] {
+    public func changes(since baseline: ChangeBaseline, under paths: [String], devices: [String: Int32],
+                        within scope: String?) -> [String: PathChanges] {
         var result: [String: PathChanges] = [:]
         var watched: [(path: String, real: String)] = []
         var current: [Int32: String?] = [:]
@@ -91,7 +103,18 @@ public struct SystemChangeHistory: ChangeHistory {
             watched.append((path, real))
         }
         guard !watched.isEmpty else { return result }
-        guard let events = events(since: baseline.eventID, realPaths: Array(Set(watched.map(\.real)))) else {
+        // Read from the scope when given (folders above the paths then show), plus any path outside
+        // it; a scope that cannot be resolved vouches for nothing.
+        var streamPaths = Set(watched.map(\.real))
+        if let scope {
+            guard let realScope = Self.realPath(scope) else {
+                for w in watched { result[w.path] = .untrusted }
+                return result
+            }
+            streamPaths = streamPaths.filter { Self.suffix(of: $0, under: realScope) == nil }
+            streamPaths.insert(realScope)
+        }
+        guard let events = events(since: baseline.eventID, realPaths: Array(streamPaths)) else {
             for w in watched { result[w.path] = .untrusted }
             return result
         }
@@ -137,7 +160,10 @@ public struct SystemChangeHistory: ChangeHistory {
             let folded = SafetyPaths.folded(event.path)
             let below = Self.suffix(of: folded, under: foldedReal) != nil
             let above = Self.suffix(of: foldedReal, under: folded) != nil
-            if below || (above && event.flags & untrustedFlags != 0) { return .untrusted }
+            // A directory above that moved away and back: what is below it, the path included, may
+            // have changed with no event at or below the path (review C1).
+            let movedAbove = above && event.inode != nil && event.inode != 0
+            if below || (above && event.flags & untrustedFlags != 0) || movedAbove { return .untrusted }
         }
         return .folders(folders, moved: moved)
     }
@@ -171,6 +197,20 @@ public struct SystemChangeHistory: ChangeHistory {
         var path: String
         var flags: FSEventStreamEventFlags
         var inode: UInt64?
+    }
+
+    /// One event as the stream's extended data gives it (`item`: a dictionary with its path and,
+    /// for file events, its inode). Without a readable path it cannot be placed: it counts as
+    /// dropped events (`UserDropped`), which untrust every path (review I1).
+    static func rawEvent(item: Any?, flags: FSEventStreamEventFlags) -> RawEvent {
+        guard let item = item as? NSDictionary, var path = item[kFSEventStreamEventExtendedDataPathKey] as? String,
+              !path.isEmpty else {
+            return RawEvent(path: "/", flags: flags | FSEventStreamEventFlags(kFSEventStreamEventFlagUserDropped),
+                            inode: nil)
+        }
+        while path.utf8.count > 1, path.hasSuffix("/") { path.removeLast() }
+        let inode = (item[kFSEventStreamEventExtendedFileIDKey] as? NSNumber)?.uint64Value
+        return RawEvent(path: path, flags: flags, inode: inode)
     }
 
     /// Flags of a moved directory.
@@ -223,7 +263,12 @@ public struct SystemChangeHistory: ChangeHistory {
                     let untrusting = SystemChangeHistory.untrustedFlags | SystemChangeHistory.globalFlags
                     let parent = (path as NSString).deletingLastPathComponent
                     state.folders[parent, default: 0] |= flags & ~untrusting
-                    if flags & (untrusting | FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir)) != 0 {
+                    // Its own path too, unless it says it is about a file or a symbolic link only: an
+                    // event of no kind is a folder-level one, naming the folder itself (review I2).
+                    let isDir = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsDir) != 0
+                    let notAFolder = flags & FSEventStreamEventFlags(kFSEventStreamEventFlagItemIsFile
+                        | kFSEventStreamEventFlagItemIsSymlink) != 0 && !isDir
+                    if flags & untrusting != 0 || !notAFolder {
                         state.folders[path, default: 0] |= flags
                     }
                     if flags & SystemChangeHistory.movedDirectory == SystemChangeHistory.movedDirectory,
@@ -269,11 +314,7 @@ public struct SystemChangeHistory: ChangeHistory {
                 var batch: [RawEvent] = []
                 batch.reserveCapacity(count)
                 for i in 0..<count {
-                    guard let item = items[i] as? NSDictionary,
-                          var path = item[kFSEventStreamEventExtendedDataPathKey] as? String else { continue }
-                    while path.utf8.count > 1, path.hasSuffix("/") { path.removeLast() }
-                    let inode = (item[kFSEventStreamEventExtendedFileIDKey] as? NSNumber)?.uint64Value
-                    batch.append(RawEvent(path: path, flags: flags[i], inode: inode))
+                    batch.append(SystemChangeHistory.rawEvent(item: i < items.count ? items[i] : nil, flags: flags[i]))
                 }
                 collector.receive(batch)
             }

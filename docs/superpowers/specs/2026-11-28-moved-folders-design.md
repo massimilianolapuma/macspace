@@ -72,6 +72,14 @@ For a folder item `F` with `.folders(changed, moved)`, when `moved` is not empty
 
 The tree walk that finds those nodes checks the deadline as it goes. Running out of time gives `.containsUnverified`, as every other step 8 path does.
 
+## Amendments from the final review
+
+- **C1, a directory *above* the asked path that moved away and back.** Example: `P/A` went away and back, and `P/A/sub` is trashed. Such a move untrusts the path, so the Trash walks it on disk. The Trash's history query now reads from the scan root (`changes(…, within: scanRoot)`): only a stream that watches from there delivers the moves of folders above an item.
+  - Measured cost of a day's history: 2.9 s under a project folder, 11.0 s under `/`.
+  - A Trash shortly after a scan or a refresh reads little. Past the 5 s timeout the existing fallback walk applies (fail-safe).
+- **I1, an event the stream gives no readable path for.** It counts as dropped events, so every path is untrusted.
+- **I2, an event that does not say it is about a file or a symbolic link** (a folder-level event). It also names its own path.
+
 ## Tests
 
 **Live history.**

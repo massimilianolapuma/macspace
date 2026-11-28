@@ -230,14 +230,16 @@ extension Benchmarks {
         let start = ChangeBaseline(eventID: dayAgo, deviceUUIDs: now.deviceUUIDs)
         let before = footprint().current
         let clock = ContinuousClock(), t = clock.now
-        let answer = history.changes(since: start, under: ["/"], devices: ["/": root])["/"]
+        let path = ProcessInfo.processInfo.environment["MACSPACE_HISTORY_PATH"] ?? "/"
+        let device = try DirectoryReader.stat(path: path).device
+        let answer = history.changes(since: start, under: [path], devices: [path: device])[path]
         let seconds = clock.now - t
         let peak = footprint().peak
         guard case let .folders(folders, moved) = try #require(answer) else {
             Issue.record("untrusted after \(seconds)")
             return
         }
-        print("BENCH historyDay seconds=\(seconds) folders=\(folders.count) moved=\(moved.count) "
+        print("BENCH historyDay path=\(path) seconds=\(seconds) folders=\(folders.count) moved=\(moved.count) "
               + "footprintBefore=\(before / 1_000_000)MB peak=\(peak / 1_000_000)MB")
     }
 }
