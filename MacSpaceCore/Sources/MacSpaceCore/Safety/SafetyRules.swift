@@ -22,6 +22,14 @@ public enum SafetyRules {
     public static let cloudCopyMinSize: UInt64 = 50_000_000
     /// Most files that suggestion lists, largest first.
     public static let cloudCopyMaxItems = 50
+    /// Smallest file the duplicates search compares (#42): 1 MB, by its size in the tree.
+    public static let duplicateMinSize: UInt64 = 1_000_000
+    /// Folders the duplicates search leaves out with everything below them, by exact name:
+    /// dependencies, version control and build output, where identical files are expected and
+    /// trashing one copy breaks a project.
+    public static let duplicateSkippedFolders: Set<String> = [
+        "node_modules", ".venv", "venv", "Pods", "vendor", ".git", "DerivedData", "build", ".build", "target",
+    ]
     /// Categories of user content that rule 17 may flag as long unused.
     public static let longUnusedCategories: Set<FileCategory> = [.video, .photo, .music, .document, .archive]
 
