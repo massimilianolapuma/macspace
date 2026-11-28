@@ -186,22 +186,24 @@ private func suffix(_ copy: DuplicateCopy, _ fx: Fixture) -> String {
     #expect(final.done == final.total)
 }
 
-@Test func finderKeepsAccessTime() async throws {
+@Test func readerKeepsAccessTime() throws {
     let fx = try Fixture(); defer { fx.cleanup() }
-    let data = randomData(2_000_000)
-    let a = try fx.write("a.bin", data: data)
-    try fx.write("b.bin", data: data)
-    // An access time older than the modification time: a read moves it.
+    let a = try fx.write("a.bin", data: randomData(2_000_000))
+    let reader = SystemFileContentReader()
+    // An access time older than the modification time: opening the file moves it. Other processes
+    // on this Mac also read new files within seconds (measured: 20 of 20 in 4 s), so the times are
+    // set right before each read and checked right after.
     let access = 1_717_200_000   // 2024-06-01
     let modification = 1_735_689_600   // 2025-01-01
-    setTimes(a.path, access: access, modification: modification)
-
-    let search = await find(try candidates(fx, ["a.bin", "b.bin"]), fx)
-    #expect(search.groups.count == 1)
-    var info = stat()
-    #expect(stat(a.path, &info) == 0)
-    #expect(info.st_atimespec.tv_sec == access)
-    #expect(info.st_mtimespec.tv_sec == modification)
+    for partial in [true, false] {
+        setTimes(a.path, access: access, modification: modification)
+        let record = try #require(reader.attributes(a.path))
+        _ = try reader.hash(a.path, partial: partial, expected: record) { _ in }
+        var info = stat()
+        #expect(stat(a.path, &info) == 0)
+        #expect(info.st_atimespec.tv_sec == access, "partial: \(partial)")
+        #expect(info.st_mtimespec.tv_sec == modification)
+    }
 }
 
 // MARK: - Clones and metadata
