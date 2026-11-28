@@ -91,6 +91,11 @@ struct SunburstView: View {
                     .position(geometry.center)
                     .accessibilityElement()
                     .accessibilityLabel(Text(verbatim: disk.explanation(scanned: centerSize)))
+                    // Without a pointer too, the center opens the volume's details (review I4).
+                    .accessibilityAddTraits(model.volumeDetails == nil ? [] : .isButton)
+                    .accessibilityAction(named: Text("Dettagli del volume")) {
+                        if model.volumeDetails != nil { volumeShown = true }
+                    }
             }
             ForEach(LargestElements.of(model.segments) { $0.size }) { segment in
                 let subject = SegmentTooltip.Subject(segment: segment, verdict: segment.node.flatMap { model.verdicts[$0] })

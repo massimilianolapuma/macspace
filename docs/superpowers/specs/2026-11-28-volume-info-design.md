@@ -77,6 +77,15 @@ public struct VolumeInfo: Sendable, Equatable {
 - **The target menu** gains a section listing the mounted volumes, between the startup disk and the chosen folder.
 - **Copy** is Italian and goes in `Localizable.xcstrings`, edited by hand.
 
+## Amendments (live check and final review)
+
+- **"Libero" is the container's free space** (`CapacityFree`). With the parts it makes up the capacity. Finder's available figure counts the purgeable space too, and showing it as "Libero" made the bar overflow (owner's live check).
+- **The closing line ties the popover to the clicked figure:** "Il Finder mostra <X> occupati e <Y> disponibili: lo spazio eliminabile conta come disponibile." Here `finderUsed` is the volume's total less Finder's available (final review I3).
+- **"Contati da MacSpace" is a line of its own, not "di cui" under Dati,** because a startup-disk scan also counts the system volume's files.
+- **Unknown snapshots read "Istantanee locali: non disponibili".**
+- **`diskutil`'s two calls share one 5 s deadline** (final review I2). Output is never read before its reader has finished (I1).
+- **The popover also opens from the sunburst's center at the root,** by pointer or by an accessibility action (I4).
+
 ## Tests (Core)
 
 **`parse`, with the owner's real `diskutil apfs list -plist` saved as a test fixture:**

@@ -86,7 +86,8 @@ struct VolumePopover: View {
         }
         .monospacedDigit()
 
-        Text(verbatim: String(localized: "Il Finder mostra disponibili \(Formatters.bytes(info.finderAvailable)): include lo spazio eliminabile."))
+        // The figure the user clicked ("Disco: … occupati") is Finder's: tie it to the parts above.
+        Text(verbatim: String(localized: "Il Finder mostra \(Formatters.bytes(info.finderUsed)) occupati e \(Formatters.bytes(info.finderAvailable)) disponibili: lo spazio eliminabile conta come disponibile."))
             .font(.caption)
             .foregroundStyle(FusionPalette.secondaryText(scheme))
             .fixedSize(horizontal: false, vertical: true)

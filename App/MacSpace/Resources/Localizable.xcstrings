@@ -406,7 +406,7 @@
     "Gli elementi scelti non ci sono più o ora sono protetti." : {
 
     },
-    "Il Finder mostra disponibili %@: include lo spazio eliminabile." : {
+    "Il Finder mostra %@ occupati e %@ disponibili: lo spazio eliminabile conta come disponibile." : {
 
     },
     "Immagini disco e pacchetti che servivano per installare." : {

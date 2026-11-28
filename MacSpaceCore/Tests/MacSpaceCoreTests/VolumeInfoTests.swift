@@ -42,6 +42,8 @@ private func parse(containers: Data?, snapshots: Data? = nil, device: String = "
     // the purgeable space as available too.
     #expect(info.free == 277_737_693_184)
     #expect(info.finderAvailable == 299_700_000_000)
+    // The path row's "occupati": the volume's total less what Finder calls available.
+    #expect(info.finderUsed == 994_662_584_320 - 299_700_000_000)
     #expect(info.purgeable == 22_000_000_000)
     #expect(info.used == info.capacity - info.free)
 }
@@ -84,4 +86,18 @@ private func parse(containers: Data?, snapshots: Data? = nil, device: String = "
     let info = try #require(VolumeInfo.read(volumeAt: "/System/Volumes/Data"))
     #expect(info.capacity > 0 && info.free <= info.capacity)
     #expect(info.parts.contains { $0.role == .data })
+}
+
+
+/// A command that does not end in time is stopped, and its answer dropped (review I2): the deadline
+/// is one for all the calls of a read.
+@Test func runStopsAtTheDeadline() {
+    let start = ContinuousClock.now
+    let output = VolumeInfo.run(executable: "/bin/sleep", ["5"], deadline: .now() + 0.3)
+    #expect(output == nil)
+    #expect(ContinuousClock.now - start < .seconds(2))
+    // A deadline already past runs nothing.
+    #expect(VolumeInfo.run(executable: "/bin/echo", ["x"], deadline: .now() - 1) == nil)
+    // In time, its output.
+    #expect(VolumeInfo.run(executable: "/bin/echo", ["x"], deadline: .now() + 5) == Data("x\n".utf8))
 }

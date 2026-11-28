@@ -27,6 +27,9 @@ public struct VolumeInfo: Sendable, Equatable {
     public var free: UInt64
     /// What Finder shows as available: the free space plus what macOS may purge.
     public var finderAvailable: UInt64
+    /// What Finder shows as used (the path row's "occupati"): the volume's total less
+    /// `finderAvailable`.
+    public var finderUsed: UInt64
     /// Space macOS may free by itself (caches, local snapshots): an estimate.
     public var purgeable: UInt64
     /// The container's volumes, largest first, the folded small ones last; empty when unknown.
@@ -46,6 +49,8 @@ public struct VolumeInfo: Sendable, Equatable {
     public static func parse(containers: Data?, snapshots: Data?, device: String, totalCapacity: UInt64,
                              availableForImportantUsage: UInt64, available: UInt64) -> VolumeInfo {
         var info = VolumeInfo(capacity: totalCapacity, free: available, finderAvailable: availableForImportantUsage,
+                              finderUsed: totalCapacity > availableForImportantUsage
+                                  ? totalCapacity - availableForImportantUsage : 0,
                               purgeable: availableForImportantUsage > available ? availableForImportantUsage - available : 0,
                               parts: [], snapshots: snapshotNames(snapshots))
         guard let containers, let plist = try? PropertyListSerialization.propertyList(from: containers, format: nil),
@@ -73,7 +78,7 @@ public struct VolumeInfo: Sendable, Equatable {
     }
 
     /// The volume mounted at `path` (a path on it: its mount point is found), read now: its
-    /// figures, and `diskutil`'s answers (each waited for at most `timeout`). Nil only when not even
+    /// figures, and `diskutil`'s answers (all of them within `timeout`). Nil only when not even
     /// the volume's own figures can be read. Blocking: call it off the main actor.
     public static func read(volumeAt path: String, timeout: TimeInterval = 5) -> VolumeInfo? {
         let keys: Set<URLResourceKey> = [.volumeTotalCapacityKey, .volumeAvailableCapacityKey,
@@ -89,8 +94,11 @@ public struct VolumeInfo: Sendable, Equatable {
         } else {
             device = ""
         }
-        let containers = run(["apfs", "list", "-plist"], timeout: timeout)
-        let snapshots = run(["apfs", "listSnapshots", "-plist", path], timeout: timeout)
+        // One deadline for both: a wedged disk service costs `timeout` once, not twice (review I2).
+        let deadline = DispatchTime.now() + timeout
+        let containers = run(executable: "/usr/sbin/diskutil", ["apfs", "list", "-plist"], deadline: deadline)
+        let snapshots = run(executable: "/usr/sbin/diskutil", ["apfs", "listSnapshots", "-plist", path],
+                            deadline: deadline)
         return parse(containers: containers, snapshots: snapshots, device: device,
                      totalCapacity: UInt64(clamping: total), availableForImportantUsage: UInt64(clamping: important),
                      available: UInt64(clamping: available))
@@ -124,11 +132,12 @@ public struct VolumeInfo: Sendable, Equatable {
         return list.compactMap { $0["SnapshotName"] as? String }
     }
 
-    /// `diskutil` with `arguments`: its output when it exits 0 within `timeout`, else nil (it is
-    /// stopped).
-    private static func run(_ arguments: [String], timeout: TimeInterval) -> Data? {
+    /// `executable` with `arguments`: its whole output when it exits 0 and its output is read by
+    /// `deadline`; else nil (it is stopped). Never reads the output while it is still being read.
+    static func run(executable: String, _ arguments: [String], deadline: DispatchTime) -> Data? {
+        guard DispatchTime.now() < deadline else { return nil }
         let process = Process()
-        process.executableURL = URL(filePath: "/usr/sbin/diskutil")
+        process.executableURL = URL(filePath: executable)
         process.arguments = arguments
         let output = Pipe()
         process.standardOutput = output
@@ -136,19 +145,20 @@ public struct VolumeInfo: Sendable, Equatable {
         let done = DispatchSemaphore(value: 0)
         process.terminationHandler = { _ in done.signal() }
         do { try process.run() } catch { return nil }
-        // Read while it runs: a full pipe would otherwise stall it.
-        let reader = DispatchQueue(label: "MacSpace.diskutil")
-        nonisolated(unsafe) var data = Data()
+        // Read while it runs: a full pipe would otherwise stall it. The box is only read after the
+        // reader signalled (`read`), so there is no data race (review I1).
+        final class Box: @unchecked Sendable { var data = Data() }
+        let box = Box()
         let read = DispatchSemaphore(value: 0)
-        reader.async {
-            data = output.fileHandleForReading.readDataToEndOfFile()
+        DispatchQueue.global(qos: .userInitiated).async {
+            box.data = output.fileHandleForReading.readDataToEndOfFile()
             read.signal()
         }
-        guard done.wait(timeout: .now() + timeout) == .success else {
+        guard done.wait(timeout: deadline) == .success else {
             process.terminate()
             return nil
         }
-        _ = read.wait(timeout: .now() + 1)
-        return process.terminationStatus == 0 ? data : nil
+        guard read.wait(timeout: deadline) == .success, process.terminationStatus == 0 else { return nil }
+        return box.data
     }
 }
