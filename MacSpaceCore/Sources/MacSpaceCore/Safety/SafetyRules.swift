@@ -18,6 +18,10 @@ public enum SafetyRules {
     public static let recentLeftoverSeconds: UInt32 = 30 * 86_400
     /// Smallest item listed in suggestions.
     public static let suggestionMinSize: UInt64 = 1_000_000
+    /// Smallest file the "Copie locali di file nel cloud" suggestion lists: 50 MB.
+    public static let cloudCopyMinSize: UInt64 = 50_000_000
+    /// Most files that suggestion lists, largest first.
+    public static let cloudCopyMaxItems = 50
     /// Categories of user content that rule 17 may flag as long unused.
     public static let longUnusedCategories: Set<FileCategory> = [.video, .photo, .music, .document, .archive]
 

@@ -178,3 +178,25 @@ private func allUploaded(_ fx: Fixture) -> FakeCloudStatus {
     let totals = await store.categoryTotals(of: FileTree.root)
     #expect(totals.values.reduce(0, +) == rootBefore - folderBefore)
 }
+
+// MARK: - Suggestion "Copie locali di file nel cloud"
+
+extension ScanStore {
+    /// Marks `id` as a cloud-only placeholder (the kernel's `SF_DATALESS` cannot be set on a fixture).
+    func markDataless(_ id: NodeID) { tree.insertFlags(.dataless, for: id) }
+}
+
+@Test func cloudCopiesSuggestion() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("Documents/sixty.bin", bytes: 60_000_000)
+    try fx.file("Library/CloudStorage/OneDrive-X/seventy.bin", bytes: 70_000_000)
+    try fx.file("Documents/small.bin", bytes: 10_000_000)
+    try fx.file("Documents/placeholder.bin", bytes: 55_000_000)
+    try fx.file("other/outside.bin", bytes: 60_000_000)
+    let store = try await scanned(fx)
+    await store.markDataless(try await node(store, fx, "Documents/placeholder.bin"))
+    let suggestion = try #require(await store.suggestions().first { $0.kind == .cloudCopies })
+    #expect(suggestion.items.map(\.name) == ["seventy.bin", "sixty.bin"])
+    #expect(suggestion.items.allSatisfy { !$0.preselected })
+    #expect(suggestion.items.allSatisfy { $0.verdict.reason == .cloudSynced })
+}

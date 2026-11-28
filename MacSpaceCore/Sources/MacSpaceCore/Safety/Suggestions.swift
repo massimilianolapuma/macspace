@@ -6,6 +6,9 @@ public enum SuggestionKind: Sendable, CaseIterable {
     case caches
     /// Disk images and packages used to install apps.
     case installers
+    /// Large files a cloud syncs that hold local data: their local copy can go, not the file
+    /// ("Rimuovi solo la copia locale", never the Trash) (#39).
+    case cloudCopies
 }
 
 /// One suggested file or folder.
