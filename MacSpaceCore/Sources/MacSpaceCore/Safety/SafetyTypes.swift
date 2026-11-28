@@ -84,6 +84,10 @@ public struct SafetyEnvironment: Sendable {
     /// in a sticky folder (`/tmp`, `/Users/Shared`) for an item neither the user nor the folder's
     /// owner owns.
     public let isRemovable: @Sendable (String) -> Bool
+    /// Whether iCloud actually holds the item at the path (`isUbiquitousItem`): the sync detection
+    /// above can be wrong (a `CloudDocs/Desktop` folder left behind after the sync was turned off),
+    /// and only items iCloud holds may be offered "Rimuovi copia locale" (#39, review I2).
+    public let isUbiquitous: @Sendable (String) -> Bool
 
     /// Lowercased path tables derived from `home`.
     let paths: SafetyPaths
@@ -95,7 +99,8 @@ public struct SafetyEnvironment: Sendable {
     public init(home: String, apps: AppsIndex?, runningBundleIDs: Set<String>, runningAppPaths: Set<String>,
                 syncedHomeFolders: Set<String> = [], now: UInt32,
                 isWritable: @escaping @Sendable (String) -> Bool,
-                isRemovable: @escaping @Sendable (String) -> Bool = { _ in true }) {
+                isRemovable: @escaping @Sendable (String) -> Bool = { _ in true },
+                isUbiquitous: @escaping @Sendable (String) -> Bool = { _ in true }) {
         self.home = home
         self.apps = apps
         self.runningBundleIDs = runningBundleIDs
@@ -104,6 +109,7 @@ public struct SafetyEnvironment: Sendable {
         self.now = now
         self.isWritable = isWritable
         self.isRemovable = isRemovable
+        self.isUbiquitous = isUbiquitous
         paths = SafetyPaths(home: home)
         running = RunningApps(bundleIDs: runningBundleIDs, paths: runningAppPaths)
         syncedFolderKeys = syncedHomeFolders.map { SafetyPaths.key(SafetyTables.normalized($0)) }.sorted()
@@ -128,7 +134,13 @@ public struct SafetyEnvironment: Sendable {
         return SafetyEnvironment(home: home, apps: apps, runningBundleIDs: runningBundleIDs,
                                  runningAppPaths: runningAppPaths,
                                  syncedHomeFolders: iCloudSyncedHomeFolders(home: home), now: now,
-                                 isWritable: { access($0, W_OK) == 0 }, isRemovable: isRemovableNow)
+                                 isWritable: { access($0, W_OK) == 0 }, isRemovable: isRemovableNow,
+                                 isUbiquitous: isUbiquitousNow)
+    }
+
+    /// `URLResourceValues.isUbiquitousItem`, read now; false when it cannot be read (fail closed).
+    @Sendable public static func isUbiquitousNow(_ path: String) -> Bool {
+        (try? URL(filePath: path).resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem ?? false
     }
 
     /// Whether the current user may remove `path` from its folder as far as the sticky bit goes: in

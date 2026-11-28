@@ -19,6 +19,9 @@
     "%@ occupati: parte dello spazio è condivisa con copie APFS, la stima è per difetto" : {
 
     },
+    "%@: MacSpace non può rimuovere la copia locale. Nel Finder usa «Rimuovi download»." : {
+
+    },
     "%lld di %lld" : {
 
     },
@@ -244,6 +247,9 @@
     "Calcolo…" : {
 
     },
+    "Cambiato dopo l'analisi" : {
+
+    },
     "Cartella essenziale del Mac o dell'utente" : {
 
     },
@@ -299,6 +305,9 @@
 
     },
     "Controllo degli elementi…" : {
+
+    },
+    "Copie locali di file nel cloud" : {
 
     },
     "Cronologia" : {
@@ -406,6 +415,9 @@
     "Gli elementi scelti non ci sono più o ora sono protetti." : {
 
     },
+    "I file restano su iCloud Drive; verranno riscaricati quando li apri." : {
+
+    },
     "Il Finder mostra %@ occupati e %@ disponibili: lo spazio eliminabile conta come disponibile." : {
 
     },
@@ -422,6 +434,9 @@
 
     },
     "in un altro processo" : {
+
+    },
+    "In uso" : {
 
     },
     "Interrompi" : {
@@ -445,6 +460,9 @@
     "Le app le ricreano da sole quando servono." : {
 
     },
+    "Liberati %@" : {
+
+    },
     "Libero" : {
 
     },
@@ -461,6 +479,9 @@
 
     },
     "Mostra nel Cestino" : {
+
+    },
+    "Mostra nel Finder" : {
 
     },
     "Mostra o nasconde il pannello" : {
@@ -499,7 +520,13 @@
     "Nessuna analisi" : {
 
     },
+    "Nessuna copia locale rimossa" : {
+
+    },
     "Niente da spostare" : {
+
+    },
+    "Non ancora caricato su iCloud" : {
 
     },
     "Non esiste più" : {
@@ -514,7 +541,13 @@
     "Non più nel Cestino" : {
 
     },
+    "Non più presente" : {
+
+    },
     "Non più selezionabile" : {
+
+    },
+    "Non riuscito: %@" : {
 
     },
     "Non spostati" : {
@@ -524,6 +557,9 @@
 
     },
     "Non usato da oltre 2 anni (stima)" : {
+
+    },
+    "Non è su iCloud Drive" : {
 
     },
     "Normale" : {
@@ -577,7 +613,22 @@
     "Raggiera" : {
 
     },
+    "Restano nel cloud: si libera solo lo spazio su questo Mac." : {
+
+    },
     "Rifiutato per sicurezza" : {
+
+    },
+    "Rimuove solo la copia su questo Mac" : {
+
+    },
+    "Rimuovi copia locale" : {
+
+    },
+    "Rimuovi copia locale…" : {
+
+    },
+    "Rimuovi solo la copia locale…" : {
 
     },
     "Ripristino" : {
@@ -674,6 +725,9 @@
     "Spuntato" : {
 
     },
+    "Stato di caricamento sconosciuto" : {
+
+    },
     "Suggerimenti" : {
 
     },
@@ -689,10 +743,16 @@
     "Togli la spunta" : {
 
     },
+    "Toglie la copia da questo Mac; il file resta nel cloud" : {
+
+    },
     "Torna a %@" : {
 
     },
     "Torna su" : {
+
+    },
+    "Totale: %@" : {
 
     },
     "Treemap" : {

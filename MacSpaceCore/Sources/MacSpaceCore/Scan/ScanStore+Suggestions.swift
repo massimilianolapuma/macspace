@@ -1,7 +1,8 @@
 /// Ready-made findings built from the safety verdicts.
 extension ScanStore {
     /// Leftovers, caches and installers worth at least `SafetyRules.suggestionMinSize`, safe or
-    /// caution only, in that order; empty groups are omitted. May be called mid-scan (provisional).
+    /// caution only, then large downloaded cloud files (`cloudCopies`), in that order; empty
+    /// groups are omitted. May be called mid-scan (provisional).
     public func suggestions() -> [Suggestion] {
         let home = SafetyTables.normalized(environment.home)
         let lib = home + "/Library"
@@ -46,7 +47,24 @@ extension ScanStore {
         }
         let installers = installerIDs.compactMap { item($0, reasons: [.installer]) }
 
-        return [(SuggestionKind.leftovers, leftovers), (.caches, caches), (.installers, installers)]
+        // Large downloaded cloud files, under iCloud Drive (and the home folders it syncs) and the
+        // File Providers' folders. A folder smaller than the minimum holds no file big enough.
+        var cloudCopies: [SuggestionItem] = []
+        let cloudRoots = [lib + "/Mobile Documents", lib + "/CloudStorage"]
+            + environment.syncedHomeFolders.map(SafetyTables.normalized).sorted()
+        var stack = cloudRoots.compactMap { tree.node(atPath: $0) }
+        while let node = stack.popLast() {
+            guard tree.size(node) >= SafetyRules.cloudCopyMinSize, !tree.flags(node).contains(.removed) else { continue }
+            if tree.kind(node) == .directory {
+                tree.forEachChild(of: node) { stack.append($0) }
+            } else if tree.kind(node) == .file, let found = item(node, reasons: [.cloudSynced]) {
+                cloudCopies.append(found)
+            }
+        }
+        cloudCopies = Array(cloudCopies.sorted { $0.size > $1.size }.prefix(SafetyRules.cloudCopyMaxItems))
+
+        return [(SuggestionKind.leftovers, leftovers), (.caches, caches), (.installers, installers),
+                (.cloudCopies, cloudCopies)]
             .filter { !$0.1.isEmpty }
             .map { Suggestion(kind: $0.0, items: $0.1) }
     }
