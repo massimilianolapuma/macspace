@@ -19,7 +19,17 @@ struct SuggestionsView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.bottom, WindowLayout.windowMargin + WindowLayout.rowHeight)
         } else if model.suggestions.isEmpty || !model.scanSettled {
-            empty
+            // The duplicates search is offered even when nothing else is suggested (#42).
+            if model.canSearchDuplicates || model.duplicates != .idle {
+                VStack(spacing: 0) {
+                    empty
+                    DuplicatesSection(model: model)
+                        .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
+                        .padding(.bottom, WindowLayout.windowMargin)
+                }
+            } else {
+                empty
+            }
         } else {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2 * WindowLayout.gap) {
@@ -33,6 +43,7 @@ struct SuggestionsView: View {
                     ForEach(model.suggestions) { suggestion in
                         SuggestionSection(model: model, suggestion: suggestion)
                     }
+                    DuplicatesSection(model: model)
                 }
                 .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
                 .padding(.vertical, WindowLayout.gap)

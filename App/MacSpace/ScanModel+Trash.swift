@@ -112,7 +112,7 @@ extension ScanModel {
         let blocked = await store.trashPreview(Set(ids), packages: SystemPackageProbe(),
                                                // MacSpace's own descriptors (the estimates) never hold an item back.
                                                openFiles: { OpenFileSet.current(excludingOwnProcess: true) },
-                                               expectedVerdicts: nil)
+                                               expectedVerdicts: nil, keeping: pendingDuplicateGroups)
         return store === self.store ? blocked : nil
     }
 
@@ -149,11 +149,13 @@ extension ScanModel {
         self.environment = live
         // On the store's actor: blocking file system calls, off the main actor. The store takes the
         // live environment and moves in one actor call, so no queued update can slip in between.
+        // Copies from the duplicates section: the store keeps one of each group (#42).
+        let keeping = pendingDuplicateGroups
         let outcome = await store.trash(Set(ids), environment: live, actions: SystemDiskActions(),
                                         packages: SystemPackageProbe(),
                                         // MacSpace's own descriptors (scan, estimates) never hold an item back.
                                         openFiles: { OpenFileSet.current(excludingOwnProcess: true) },
-                                        expectedVerdicts: expectedVerdicts)
+                                        expectedVerdicts: expectedVerdicts, keeping: keeping)
         // Whatever happened to the scan meanwhile, these really are in the Trash now.
         let now = Date.now
         history.insert(contentsOf: outcome.moved.map {
@@ -165,6 +167,7 @@ extension ScanModel {
 
         let moved = Set(outcome.moved.map(\.node))
         for id in moved { suggestionTicks[id] = nil }
+        dropTrashedDuplicates(moved)
         highlighted.subtract(moved)
         if let listFocus, moved.contains(listFocus) { self.listFocus = nil }
         hovered = nil
