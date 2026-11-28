@@ -189,12 +189,12 @@ extension Benchmarks {
         let plan = loaded.refreshPlan(now: UInt32(time(nil)), rootInode: loaded.rootInode, hasFullDiskAccess: true,
                                       history: SystemChangeHistory(timeout: .seconds(30)))
         let planTime = clock.now - t
-        guard case let .incremental(changed) = plan else {
+        guard case let .incremental(changed, moved) = plan else {
             Issue.record("no incremental refresh: \(plan)")
             return
         }
         let read = Mutex(0)
-        let reader = loaded.listingReader(changed: changed, disk: { request throws(DirectoryReadError) in
+        let reader = loaded.listingReader(changed: changed, moved: moved, disk: { request throws(DirectoryReadError) in
             read.withLock { $0 += 1 }
             return try DirectoryReader.read(path: request.path)
         })

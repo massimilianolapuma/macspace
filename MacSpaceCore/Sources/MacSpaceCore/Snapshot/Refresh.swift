@@ -4,8 +4,9 @@ import Synchronization
 /// How to bring a saved scan up to date (#33).
 public enum RefreshPlan: Sendable, Equatable {
     /// Rebuild through the scanner, reading from disk only these folders (paths in the tree's
-    /// spelling) and whatever the snapshot cannot vouch for (`SavedScan.listingReader`).
-    case incremental(changed: Set<String>)
+    /// spelling), the directories moved since with everything below them (by inode), and whatever
+    /// the snapshot cannot vouch for (`SavedScan.listingReader`).
+    case incremental(changed: Set<String>, moved: Set<UInt64> = [])
     /// Scan everything again.
     case fullScan(FullScanReason)
 }
@@ -56,10 +57,10 @@ extension SavedScan {
         let current = history.baseline(devices: devices)
         guard let current, current.deviceUUIDs == baseline.deviceUUIDs else { return fullScan(.historyUntrusted, current) }
         let answers = history.changes(since: baseline, under: [rootPath], devices: [rootPath: rootDevice])
-        guard case let .folders(changed, _) = answers[rootPath] ?? .untrusted else {
+        guard case let .folders(changed, moved) = answers[rootPath] ?? .untrusted else {
             return fullScan(.historyUntrusted, current)
         }
-        return RefreshStart(plan: .incremental(changed: changed), baseline: current)
+        return RefreshStart(plan: .incremental(changed: changed, moved: moved), baseline: current)
     }
 
     /// `refreshStart`'s plan, for a scan confined to the devices the saved baseline names.
@@ -74,7 +75,9 @@ extension SavedScan {
     ///   - is in the snapshot, reached through its parent's listing, with the request's device and
     ///     inode (a folder replaced by another at the same path differs, and only its parent was
     ///     reported changed);
-    ///   - was neither unreadable nor unverified (partial, never listed) there.
+    ///   - was neither unreadable nor unverified (partial, never listed) there;
+    ///   - is not a directory moved since the snapshot (its inode in `moved`), nor below one: a
+    ///     folder moved away, changed and moved back keeps its path and inode (#34).
     /// Everything else is read by `disk`. A saved listing gives each entry as the scan read it:
     /// a hard-link duplicate with its counted link's size, links with `linkCount` 2, a file's last
     /// use as its modification time.
@@ -82,20 +85,21 @@ extension SavedScan {
     /// Folders are found by path: the reader remembers, for every subfolder of a listing it gave,
     /// which saved node it is (nil: not in the snapshot), and forgets it once that folder is asked
     /// for, so it holds only the folders still waiting to be read.
-    public func listingReader(changed: Set<String>,
+    public func listingReader(changed: Set<String>, moved: Set<UInt64> = [],
                               disk: @escaping ListingReader = { request throws(DirectoryReadError) in
                                   try DirectoryReader.read(path: request.path)
                               }) -> ListingReader {
         let index = SavedListings(self)
         return { request throws(DirectoryReadError) in
-            let node = index.take(request.path)
-            if !changed.contains(request.path), let node, index.vouches(for: node, request) {
+            let waiting = index.take(request.path)
+            let forced = waiting.forced || (request.inode != 0 && moved.contains(request.inode))
+            if !forced, !changed.contains(request.path), let node = waiting.node, index.vouches(for: node, request) {
                 let listing = index.listing(of: node)
                 index.remember(children: listing.directories, under: request.path)
                 return listing.listing
             }
             let listing = try disk(request)
-            index.remember(entries: listing, under: request.path, savedParent: node)
+            index.remember(entries: listing, under: request.path, savedParent: waiting.node, forced: forced)
             return listing
         }
     }
@@ -104,8 +108,15 @@ extension SavedScan {
 /// What `listingReader` reads saved listings from; shared by the scan's concurrent reads.
 private final class SavedListings: Sendable {
     let tree: FileTree.Storage
-    /// Saved node per folder path still waiting to be read (nil: not in the snapshot).
-    let waiting: Mutex<[String: NodeID?]>
+    /// A folder still waiting to be read: its saved node (nil: not in the snapshot), and whether
+    /// it lies below a moved directory (then it is read from disk, whatever the snapshot says).
+    struct Waiting: Sendable {
+        var node: NodeID?
+        var forced = false
+    }
+
+    /// The folders still waiting to be read, by path.
+    let waiting: Mutex<[String: Waiting]>
     /// The bytes each multiply-linked node's file carries (its counted link's size).
     let linkedSize: [NodeID: UInt64]
     let unverified: Set<NodeID>
@@ -119,12 +130,12 @@ private final class SavedListings: Sendable {
         }
         linkedSize = sizes
         unverified = Set(saved.unverifiedDirectories)
-        waiting = Mutex([saved.rootPath: FileTree.root])
+        waiting = Mutex([saved.rootPath: Waiting(node: FileTree.root)])
     }
 
-    /// The saved node at `path`, if its parent's listing named one; forgotten from now on.
-    func take(_ path: String) -> NodeID? {
-        waiting.withLock { $0.removeValue(forKey: path) ?? nil }
+    /// What is known of the folder at `path` (nothing: not named by a listing); forgotten from now on.
+    func take(_ path: String) -> Waiting {
+        waiting.withLock { $0.removeValue(forKey: path) } ?? Waiting()
     }
 
     /// Whether `node`'s saved listing can stand for the folder `request` names.
@@ -166,13 +177,13 @@ private final class SavedListings: Sendable {
     func remember(children: [(name: String, id: NodeID)], under parent: String) {
         let prefix = parent.hasSuffix("/") ? parent : parent + "/"
         waiting.withLock { waiting in
-            for (name, id) in children { waiting[prefix + name] = id }
+            for (name, id) in children { waiting[prefix + name] = Waiting(node: id) }
         }
     }
 
     /// Remembers, for each subfolder of a listing read from disk, the saved folder of that name
-    /// under `savedParent` (nil when there is none).
-    func remember(entries listing: DirectoryListing, under parent: String, savedParent: NodeID?) {
+    /// under `savedParent` (nil when there is none), and whether it is `forced` to disk too.
+    func remember(entries listing: DirectoryListing, under parent: String, savedParent: NodeID?, forced: Bool) {
         var saved: [String: NodeID] = [:]
         if let savedParent {
             var child = tree.firstChildren[Int(savedParent)]
@@ -185,7 +196,7 @@ private final class SavedListings: Sendable {
         let prefix = parent.hasSuffix("/") ? parent : parent + "/"
         waiting.withLock { waiting in
             for entry in listing.entries where entry.kind == .directory {
-                waiting[prefix + entry.name] = .some(saved[entry.name])
+                waiting[prefix + entry.name] = Waiting(node: saved[entry.name], forced: forced)
             }
         }
     }

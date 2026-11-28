@@ -684,9 +684,11 @@ final class ScanModel {
             guard !Task.isCancelled else { return }
             baseline = start.baseline
             switch start.plan {
-            case let .incremental(changed):
-                Self.snapshotLog.info("refresh: \(changed.count, privacy: .public) changed folders")
-                reader = saved.listingReader(changed: changed)
+            case let .incremental(changed, moved):
+                Self.snapshotLog.info("""
+                    refresh: \(changed.count, privacy: .public) changed folders, \(moved.count, privacy: .public) moved
+                    """)
+                reader = saved.listingReader(changed: changed, moved: moved)
             case let .fullScan(reason):
                 Self.snapshotLog.info("full scan instead of a refresh: \(String(describing: reason), privacy: .public)")
                 update = .fullScan
