@@ -78,3 +78,106 @@ private func relative(_ fx: Fixture, _ candidates: [DuplicateCandidate]) -> [Str
     let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: FakeChangeHistory())
     #expect(await store.duplicateCandidates().isEmpty)
 }
+
+// MARK: - Trash guard
+
+private let noPackageProbe = FakePackageProbe(packages: [])
+private let noneOpen: @Sendable () -> OpenFileSet = { OpenFileSet(paths: []) }
+
+private func randomBytes(_ count: Int) -> Data {
+    var generator = SystemRandomNumberGenerator()
+    return Data((0..<count).map { _ in UInt8.random(in: 0...255, using: &generator) })
+}
+
+/// Three identical 2 MB copies — `Documents/a.bin` (the original), `Downloads/a.bin` and
+/// `Desktop/a.bin` — scanned and searched.
+private func searchedCopies() async throws -> (Fixture, ScanStore, DuplicateGroup) {
+    let fx = try Fixture()
+    let data = randomBytes(2_000_000)
+    try fx.write("Documents/a.bin", data: data)
+    try fx.write("Downloads/a.bin", data: data)
+    try fx.write("Desktop/a.bin", data: data)
+    try fx.file("misc/extra.bin", bytes: 100_000)
+    let store = try await scannedStore(fx)
+    let search = await DuplicateFinder.find(await store.duplicateCandidates(), home: fx.root.path,
+                                            reader: SystemFileContentReader(), progress: { _ in })
+    let group = try #require(search.groups.first)
+    #expect(group.copies.count == 3)
+    #expect(group.original.path.hasSuffix("/Documents/a.bin"))
+    return (fx, store, group)
+}
+
+private func rewrite(_ path: String) throws {
+    var data = try Data(contentsOf: URL(filePath: path))
+    data[0] ^= 0xFF
+    try data.write(to: URL(filePath: path))
+}
+
+@Test func guardKeepsOneCopy() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let ids = Set(group.copies.map(\.node))
+
+    let preview = await store.trashPreview(ids, packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                           keeping: [group])
+    let outcome = await store.trash(ids, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 2)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+    let kept = try #require(outcome.skipped.first?.node)
+    #expect(FileManager.default.fileExists(atPath: try #require(group.copies.first { $0.node == kept }).path))
+    // The preview tells the same story before anything moves.
+    #expect(preview == [kept: .lastCopy])
+}
+
+@Test func guardKeptCopyEdited() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try rewrite(group.original.path)
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    let outcome = await store.trash(others, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    // The edited original no longer holds this data: one of the two others must stay.
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func guardKeptCopyDeleted() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try FileManager.default.removeItem(atPath: group.original.path)
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    let outcome = await store.trash(others, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func guardChangedSinceSearch() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let changed = group.copies[1]
+    let other = group.copies[2]
+    try rewrite(changed.path)
+
+    let outcome = await store.trash([changed.node, other.node], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                    keeping: [group])
+    #expect(outcome.moved.map(\.node) == [other.node])
+    #expect(outcome.skipped.map(\.node) == [changed.node])
+    #expect(outcome.skipped.map(\.reason) == [.changedSinceSearch])
+}
+
+@Test func guardRefusesItemsOutsideTheGroups() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let extra = try await nodeID(store, fx, "misc/extra.bin")
+
+    let outcome = await store.trash([extra], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                    keeping: [group])
+    #expect(outcome.moved.isEmpty)
+    #expect(outcome.skipped.map(\.reason) == [.changedSinceSearch])
+}
