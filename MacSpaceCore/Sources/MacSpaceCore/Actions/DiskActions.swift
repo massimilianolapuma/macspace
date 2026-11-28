@@ -15,11 +15,30 @@ public struct SystemPackageProbe: PackageProbe {
     }
 }
 
-/// The only disk writes the app makes on items: moving them to the Trash.
+/// The only disk writes the app makes on items: moving them to the Trash, and removing the local
+/// copy of an iCloud item (which stays in iCloud).
 public protocol DiskActions: Sendable {
     /// Moves the item at `path` to the Trash and returns its new path inside the Trash, or nil
     /// when the item was moved but the system reported no resulting path.
     func moveToTrash(_ path: String) throws -> String?
+    /// Removes the local copy of the iCloud item at `path` (all of a folder's contents); the item
+    /// stays in iCloud and is downloaded again when opened. Never deletes.
+    func evictLocalCopy(_ path: String) throws
+}
+
+/// Whether a cloud item's data has reached the cloud, so removing its local copy loses nothing.
+public protocol CloudStatus: Sendable {
+    /// True when the file at `path` is fully uploaded, false when it is not; nil when unknown.
+    func isUploaded(_ path: String) -> Bool?
+}
+
+/// `URLResourceValues.ubiquitousItemIsUploaded`, read now.
+public struct SystemCloudStatus: CloudStatus {
+    public init() {}
+
+    public func isUploaded(_ path: String) -> Bool? {
+        (try? URL(filePath: path).resourceValues(forKeys: [.ubiquitousItemIsUploadedKey]))?.ubiquitousItemIsUploaded
+    }
 }
 
 /// Moves items with `FileManager.trashItem`, so the Finder's "Put Back" works.
@@ -32,5 +51,10 @@ public struct SystemDiskActions: DiskActions {
         var resulting: NSURL?
         try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: &resulting)
         return resulting?.path
+    }
+
+    /// Throws whatever `FileManager.evictUbiquitousItem(at:)` throws.
+    public func evictLocalCopy(_ path: String) throws {
+        try FileManager.default.evictUbiquitousItem(at: URL(filePath: path))
     }
 }

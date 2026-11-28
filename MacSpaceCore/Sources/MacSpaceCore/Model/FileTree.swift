@@ -212,6 +212,36 @@ public final class FileTree {
         }
     }
 
+    /// Sets the file `id`'s size to `bytes` (its local data changed: an iCloud copy removed), and
+    /// moves the difference through every ancestor's size, category total and age total, exactly
+    /// as if `addChild` had added it with `bytes`. O(depth).
+    public func resize(_ id: NodeID, to bytes: UInt64) {
+        let i = Int(id)
+        precondition(dirSlots[i] < 0, "FileTree.resize: a directory")
+        let old = sizes[i]
+        guard old != bytes else { return }
+        sizes[i] = bytes
+        let grows = bytes > old
+        let delta = grows ? bytes - old : old - bytes
+        let column = Int(categories[i])
+        let ageColumn = AgeBucket(lastUsed: lastUsedStore[i], now: now).rawValue
+        var p = Int(parents[i])
+        while p >= 0 {
+            let categoryIndex = Int(dirSlots[p]) * Self.categoryCount + column
+            let ageIndex = Int(dirSlots[p]) * Self.ageCount + ageColumn
+            if grows {
+                sizes[p] &+= delta
+                categoryBytes[categoryIndex] &+= delta
+                ageBytes[ageIndex] &+= delta
+            } else {
+                sizes[p] &-= delta
+                categoryBytes[categoryIndex] &-= delta
+                ageBytes[ageIndex] &-= delta
+            }
+            p = Int(parents[p])
+        }
+    }
+
     public func insertFlags(_ flags: NodeFlags, for id: NodeID) {
         flagsStore[Int(id)].formUnion(flags)
     }
