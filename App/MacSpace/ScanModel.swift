@@ -143,6 +143,8 @@ final class ScanModel {
     var suggestionTicks: [NodeID: Bool] = [:]
     /// Items "Sposta nel Cestino…" asked to move; the confirmation sheet shows them (nil: none).
     var pendingTrash: [NodeID]?
+    /// The cloud items "Rimuovi copia locale…" asked about; the local-copy sheet shows them (nil: none).
+    var pendingLocalCopy: [LocalCopy]?
     /// Whether the installed apps index is ready, so `~/Library` items have been judged.
     private(set) var appsReady = false
     /// The last scan's end has fully landed: verdicts judged again on the finished tree, the

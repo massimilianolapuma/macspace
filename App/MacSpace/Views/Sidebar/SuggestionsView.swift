@@ -154,10 +154,20 @@ private struct SuggestionSection: View {
                 .layoutPriority(1)
                 Spacer(minLength: 4)
                 // Quieter than the selection bar's: one per section.
-                TrashButton(model: model, prominent: false, isEnabled: !ticked.isEmpty) {
-                    model.requestTrash(ticked.map(\.id))
+                if suggestion.kind == .cloudCopies {
+                    // Their local copy goes, never the file: no Trash here (#39).
+                    Button("Rimuovi solo la copia locale…") { model.requestLocalCopy(ticked.map(\.id)) }
+                        .buttonStyle(.bordered)
+                        .disabled(ticked.isEmpty || model.trashUnavailableReason != nil)
+                        .help(model.trashUnavailableReason.map { Text($0) }
+                              ?? Text("Toglie la copia da questo Mac; il file resta nel cloud"))
+                        .controlSize(.small)
+                } else {
+                    TrashButton(model: model, prominent: false, isEnabled: !ticked.isEmpty) {
+                        model.requestTrash(ticked.map(\.id))
+                    }
+                    .controlSize(.small)
                 }
-                .controlSize(.small)
             }
             .padding(.horizontal, WindowLayout.chromeBleed)
             .padding(.top, 6)
@@ -303,6 +313,7 @@ extension SuggestionKind {
         case .leftovers: "Avanzi di app disinstallate"
         case .caches: "Cache rigenerabili"
         case .installers: "File d'installazione"
+        case .cloudCopies: "Copie locali di file nel cloud"
         }
     }
 
@@ -312,6 +323,7 @@ extension SuggestionKind {
         case .leftovers: "Dati di app che non sono più su questo Mac."
         case .caches: "Le app le ricreano da sole quando servono."
         case .installers: "Immagini disco e pacchetti che servivano per installare."
+        case .cloudCopies: "Restano nel cloud: si libera solo lo spazio su questo Mac."
         }
     }
 }

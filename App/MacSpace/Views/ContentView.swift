@@ -118,6 +118,11 @@ struct ContentView: View {
             .sheet(isPresented: $showOnboarding) {
                 OnboardingView(dismiss: { showOnboarding = false })
             }
+            .sheet(isPresented: localCopySheetShown) {
+                if let copies = model.pendingLocalCopy {
+                    LocalCopySheet(model: model, copies: copies) { model.pendingLocalCopy = nil }
+                }
+            }
             .sheet(isPresented: trashSheetShown) {
                 TrashSheet(model: model)
             }
@@ -323,6 +328,16 @@ struct ContentView: View {
 
     /// Up while the Trash confirmation or its result shows; closing it (never during a move)
     /// drops both.
+    /// Up while the local-copy sheet shows; closing it (never while it works) drops it.
+    private var localCopySheetShown: Binding<Bool> {
+        Binding {
+            model.pendingLocalCopy != nil
+        } set: { shown in
+            guard !shown, !model.isTrashing else { return }
+            model.pendingLocalCopy = nil
+        }
+    }
+
     private var trashSheetShown: Binding<Bool> {
         Binding {
             model.pendingTrash != nil || model.trashReport != nil
