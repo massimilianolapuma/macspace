@@ -9,7 +9,13 @@ final class RecordingDiskActions: DiskActions {
     let trash: String
     private let log = Mutex<[String]>([])
 
-    init(trash: String) { self.trash = trash }
+    /// Whether `evictLocalCopy` truncates the files (frees their data) or only records the call.
+    let truncates: Bool
+
+    init(trash: String, truncates: Bool = true) {
+        self.trash = trash
+        self.truncates = truncates
+    }
 
     /// Paths passed to `moveToTrash`, in call order.
     var moved: [String] { log.withLock { $0 } }
@@ -22,6 +28,7 @@ final class RecordingDiskActions: DiskActions {
     /// for the local data the system would free.
     func evictLocalCopy(_ path: String) throws {
         evictLog.withLock { $0.append(path) }
+        guard truncates else { return }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory) else {
             throw POSIXError(.ENOENT)

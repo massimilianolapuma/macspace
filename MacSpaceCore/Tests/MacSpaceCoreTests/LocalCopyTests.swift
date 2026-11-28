@@ -27,16 +27,16 @@ private func cloudFixture() throws -> Fixture {
     return fx
 }
 
-private func environment(_ fx: Fixture) -> SafetyEnvironment {
+private func environment(_ fx: Fixture, notInICloud: Set<String> = []) -> SafetyEnvironment {
     SafetyEnvironment(home: fx.root.path, apps: .empty, runningBundleIDs: [], runningAppPaths: [],
                       syncedHomeFolders: [fx.root.path + "/Documents"], now: UInt32(time(nil)),
-                      isWritable: { _ in true })
+                      isWritable: { _ in true }, isUbiquitous: { !notInICloud.contains($0) })
 }
 
-private func scanned(_ fx: Fixture) async throws -> ScanStore {
+private func scanned(_ fx: Fixture, notInICloud: Set<String> = []) async throws -> ScanStore {
     let store = ScanStore(rootName: "home", rootPath: fx.root.path, home: fx.root.path, history: FakeChangeHistory())
     _ = await Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path), maxConcurrency: 1).scan(into: store)
-    await store.setEnvironment(environment(fx))
+    await store.setEnvironment(environment(fx, notInICloud: notInICloud))
     return store
 }
 
@@ -168,7 +168,8 @@ private func allUploaded(_ fx: Fixture) -> FakeCloudStatus {
     let rootBefore = await store.rootSize()
     let actions = RecordingDiskActions(trash: "/nonexistent")
     let outcome = await store.evictLocalCopies([folder], actions: actions, cloud: allUploaded(fx), openFiles: nothingOpen)
-    #expect(actions.evicted == [fx.root.path + "/Documents/folder"])
+    // File by file, never the folder as a whole (review C1).
+    #expect(Set(actions.evicted) == Set(["a.bin", "b.bin", "c"].map { fx.root.path + "/Documents/folder/" + $0 }))
     #expect(outcome.evicted.map(\.freed) == [folderBefore])
     #expect(try #require(await store.row(folder)).size == 0)
     for name in ["a.bin", "b.bin", "c"] {
@@ -199,4 +200,64 @@ extension ScanStore {
     #expect(suggestion.items.map(\.name) == ["seventy.bin", "sixty.bin"])
     #expect(suggestion.items.allSatisfy { !$0.preselected })
     #expect(suggestion.items.allSatisfy { $0.verdict.reason == .cloudSynced })
+}
+
+
+// MARK: - Review fixes
+
+/// A file saved into the folder after the scan, still uploading: the folder is not evicted (review
+/// C1), however the tree saw it.
+@Test func evictChecksTheFilesOnDiskNotTheTree() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let folder = try await node(store, fx, "Documents/folder")
+    try fx.file("Documents/folder/new.bin", bytes: 20_000)
+    var status = allUploaded(fx)
+    status.uploaded.remove(fx.root.path + "/Documents/folder/new.bin")
+    let actions = RecordingDiskActions(trash: "/nonexistent")
+    let outcome = await store.evictLocalCopies([folder], actions: actions, cloud: status, openFiles: nothingOpen)
+    #expect(actions.evicted.isEmpty)
+    #expect(outcome.skipped.map(\.reason) == [.notUploaded])
+}
+
+/// A file only in the cloud at scan time, downloaded and edited since: the tree's "dataless" does
+/// not excuse it from the upload check (review C1).
+@Test func evictChecksFilesTheTreeThinksAreCloudOnly() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let folder = try await node(store, fx, "Documents/folder")
+    await store.markDataless(try await node(store, fx, "Documents/folder/b.bin"))
+    var status = allUploaded(fx)
+    status.uploaded.remove(fx.root.path + "/Documents/folder/b.bin")
+    let actions = RecordingDiskActions(trash: "/nonexistent")
+    let outcome = await store.evictLocalCopies([folder], actions: actions, cloud: status, openFiles: nothingOpen)
+    #expect(actions.evicted.isEmpty)
+    #expect(outcome.skipped.map(\.reason) == [.notUploaded])
+}
+
+/// A folder iCloud does not actually hold (Desktop and Documents sync detected wrongly): not
+/// offered, not evicted (review I2).
+@Test func itemsICloudDoesNotHoldAreNotOffered() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let big = fx.root.path + "/Documents/big.bin"
+    let store = try await scanned(fx, notInICloud: [big])
+    let id = try await node(store, fx, "Documents/big.bin")
+    #expect(await store.localCopies([id]).isEmpty)
+    let actions = RecordingDiskActions(trash: "/nonexistent")
+    let outcome = await store.evictLocalCopies([id], actions: actions, cloud: allUploaded(fx), openFiles: nothingOpen)
+    #expect(actions.evicted.isEmpty && outcome.evicted.isEmpty)
+}
+
+/// A hard-link duplicate keeps its 0 when its data stays (the counted link carries the bytes)
+/// (review I3): an eviction that frees nothing must not credit it.
+@Test func evictLeavesHardLinkDuplicatesAtZero() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let folder = try await node(store, fx, "Documents/folder")
+    let a = try await node(store, fx, "Documents/folder/a.bin")
+    let c = try await node(store, fx, "Documents/folder/c")
+    let duplicate = try #require(await store.row(a)).size == 0 ? a : c
+    let actions = RecordingDiskActions(trash: "/nonexistent", truncates: false)
+    _ = await store.evictLocalCopies([folder], actions: actions, cloud: allUploaded(fx), openFiles: nothingOpen)
+    #expect(try #require(await store.row(duplicate)).size == 0)
 }

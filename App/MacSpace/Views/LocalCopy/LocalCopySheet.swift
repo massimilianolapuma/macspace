@@ -67,9 +67,14 @@ struct LocalCopySheet: View {
         }
         .frame(maxHeight: 360)
         HStack {
+            if running {
+                ProgressView().controlSize(.small)
+            }
             Spacer()
+            // Not while it works: the result must be seen (review I4).
             Button("Annulla", action: dismiss)
                 .keyboardShortcut(.cancelAction)
+                .disabled(running)
             Button("Rimuovi copia locale") {
                 running = true
                 Task {

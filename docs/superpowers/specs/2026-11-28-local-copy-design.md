@@ -116,6 +116,12 @@ A candidate needs size ≥ 50 MB, no `.dataless` and no `.removed`, and a verdic
   - "Liberati %@";
   - the skip reasons: "Non è su iCloud Drive", "Cambiato dopo l'analisi", "Non più presente", "In uso", "Non ancora caricato su iCloud", "Stato di caricamento sconosciuto", "Non riuscito: %@".
 
+## Amendments (final review)
+
+- **A folder is never evicted as a whole (C1).** Its regular files are listed on disk at eviction time, not taken from the tree. Every one must be uploaded, and each is evicted on its own, its upload checked again right before. The tree could otherwise miss a file saved after the scan, or call a file cloud-only that was downloaded and edited since.
+- **An iCloud item must also be held by iCloud now (`isUbiquitousItem`) to be offered, listed or evicted (I2).** The Desktop and Documents sync detection can be wrong when a `CloudDocs/Desktop` folder is left behind.
+- **"Annulla" is disabled while the action runs**, and a spinner shows (I4).
+
 ## Tests (Core)
 
 - **`resize`.** A file shrinks and every ancestor's size, category and age totals move with it. This is checked against a fresh tree built with the new size.
