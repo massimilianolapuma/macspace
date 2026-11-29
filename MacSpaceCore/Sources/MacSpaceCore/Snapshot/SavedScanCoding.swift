@@ -12,7 +12,7 @@ public enum SavedScanError: Error, Equatable {
     case damaged
 }
 
-/// The binary format, version 1, little-endian:
+/// The binary format, version 2, little-endian:
 ///
 ///     "MSPSNAP\0" · version (UInt32) · header · tree · side tables · SHA-256 of all that (32 bytes)
 ///
@@ -21,7 +21,9 @@ public enum SavedScanError: Error, Equatable {
 /// and UTF-8. Decoding checks the magic, the version and the checksum, then that the arrays fit
 /// together (`FileTree.Storage.isConsistent`), so a tree built from them can never trap or loop.
 extension SavedScan {
-    public static let formatVersion: UInt32 = 1
+    /// 2: firmlinked folders carry the inode of the folder they lead to (#46); version 1 recorded
+    /// the system volume's placeholder, which made every move below `/Users` look changed.
+    public static let formatVersion: UInt32 = 2
     static let magic = Data("MSPSNAP\0".utf8)
 
     /// The format in memory (tests, small scans); saving streams it instead (`write(to:)`).

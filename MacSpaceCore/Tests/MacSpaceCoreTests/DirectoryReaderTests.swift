@@ -155,3 +155,20 @@ private func parse(_ records: [[UInt8]], count: Int, padding: Int = 64) -> (entr
     let batch = parse([packedRecord("a"), Array(cut.prefix(24)), packedRecord("c")], count: 3)
     #expect(batch.entries.map(\.name) == ["a", "c"] && !batch.complete)
 }
+
+/// #46: in a listing of `/`, a firmlink (`/Users`, `/Applications`…) carries the system volume's
+/// placeholder ID when the object type is requested; the reader gives the real folder's inode,
+/// the one `stat` and FSEvents report. Fixtures cannot make firmlinks: this reads the real `/`.
+@Test func listingResolvesFirmlinks() throws {
+    let listing = try DirectoryReader.read(path: "/")
+    let firmlinked = ["Users", "Applications", "Library", "private"]
+    var checked = 0
+    for entry in listing.entries where firmlinked.contains(entry.name) {
+        let real = try DirectoryReader.stat(path: "/" + entry.name)
+        #expect(entry.inode == real.inode, "\(entry.name)")
+        #expect(entry.device == real.device, "\(entry.name)")
+        #expect(entry.kind == .directory, "\(entry.name)")
+        checked += 1
+    }
+    #expect(checked == firmlinked.count)
+}

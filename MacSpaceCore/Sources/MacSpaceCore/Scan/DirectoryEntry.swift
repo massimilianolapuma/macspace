@@ -6,8 +6,8 @@ public struct DirectoryEntry: Sendable, Equatable {
     public let kind: NodeKind
     /// Bytes allocated on disk (all forks). Always 0 for directories.
     public let allocatedSize: UInt64
-    public let device: Int32
-    public let inode: UInt64
+    public private(set) var device: Int32
+    public private(set) var inode: UInt64
     public let linkCount: UInt32
     public let isMountPoint: Bool
     /// Contents live only in the cloud (`SF_DATALESS`); `allocatedSize` reflects the local footprint.
@@ -19,11 +19,15 @@ public struct DirectoryEntry: Sendable, Equatable {
     /// Bytes that deleting this object alone would free (not shared with a clone or snapshot,
     /// `ATTR_CMNEXT_PRIVATESIZE`). Only read on request; nil when not requested or not reported.
     public let privateSize: UInt64?
+    /// A firmlink (`SF_FIRMLINK`: `/Users`, `/Applications`… seen from the system volume) as a
+    /// listing reports it: `inode` is then the system volume's placeholder until `read` resolves it.
+    let isFirmlink: Bool
 
     public init(
         name: String, kind: NodeKind, allocatedSize: UInt64, device: Int32, inode: UInt64,
         linkCount: UInt32, isMountPoint: Bool, isDataless: Bool,
-        modificationTime: UInt32 = 0, accessTime: UInt32 = 0, privateSize: UInt64? = nil
+        modificationTime: UInt32 = 0, accessTime: UInt32 = 0, privateSize: UInt64? = nil,
+        isFirmlink: Bool = false
     ) {
         self.name = name
         self.kind = kind
@@ -36,6 +40,13 @@ public struct DirectoryEntry: Sendable, Equatable {
         self.modificationTime = modificationTime
         self.accessTime = accessTime
         self.privateSize = privateSize
+        self.isFirmlink = isFirmlink
+    }
+
+    /// Takes the identity of the folder a firmlink leads to (`real`, from `stat` on its path).
+    mutating func resolveFirmlink(to real: DirectoryEntry) {
+        inode = real.inode
+        device = real.device
     }
 }
 

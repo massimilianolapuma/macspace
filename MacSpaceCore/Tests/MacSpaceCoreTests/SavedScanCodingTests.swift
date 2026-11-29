@@ -45,9 +45,13 @@ private func saved(_ fx: Fixture) async throws -> SavedScan {
     var magic = data
     magic[0] ^= 0xFF
     #expect(error(magic) == .notASnapshot)
+    // Version 1 recorded firmlinks with the system volume's placeholder IDs (#46): never reused.
     var version = data
-    version.replaceSubrange(8..<12, with: withUnsafeBytes(of: UInt32(2).littleEndian) { Data($0) })
-    #expect(error(version) == .unsupportedVersion(2))
+    version.replaceSubrange(8..<12, with: withUnsafeBytes(of: UInt32(1).littleEndian) { Data($0) })
+    #expect(error(version) == .unsupportedVersion(1))
+    var future = data
+    future.replaceSubrange(8..<12, with: withUnsafeBytes(of: UInt32(99).littleEndian) { Data($0) })
+    #expect(error(future) == .unsupportedVersion(99))
     var flipped = data
     flipped[data.count / 2] ^= 0x01
     #expect(error(flipped) == .damaged)
