@@ -88,6 +88,12 @@ enum ChartSelection {
         (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command)
     }
 
+    /// Whether the click being handled was a control-click, which opens the context menu (#47).
+    @MainActor
+    static var isMenuClick: Bool {
+        (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.control)
+    }
+
     /// Selects or deselects `node` (nil: a merged "altri" element, never selectable); the Mac beeps
     /// when the store refuses it (the root, a protected item, or one inside a selected folder).
     @MainActor

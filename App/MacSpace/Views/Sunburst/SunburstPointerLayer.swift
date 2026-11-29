@@ -29,6 +29,7 @@ struct SunburstPointerLayer: View {
                     updateHover()
                 case .ended:
                     pointer = nil
+                    updateMenuTarget(.hoverEnded)
                     if hover.overCenter { hover.overCenter = false }
                     if let id = model.hovered?.id, id == chartHoveredID { model.hovered = nil }
                 }
@@ -36,10 +37,13 @@ struct SunburstPointerLayer: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
-            .contextMenu { ChartContextMenu(model: model, target: menuTarget) }
+            .contextMenu {
+                ChartContextMenu(model: model, target: menuTarget) { updateMenuTarget(.menuActed) }
+            }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The arcs move under a still pointer: follow them while they settle.
+                updateMenuTarget(.chartChanged(shown: Set(model.segments.compactMap(\.node))))
                 updateHover()
                 try? await Task.sleep(for: .seconds(motion.duration + 0.02))
                 if !Task.isCancelled { updateHover() }
@@ -90,6 +94,11 @@ struct SunburstPointerLayer: View {
         return .segment(segment)
     }
 
+    private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
+        let next = menuTarget.applying(event)
+        if next != menuTarget { menuTarget = next }
+    }
+
     private func updateHover() {
         guard let pointer else { return }
         Perf.interval("updateHover") {
@@ -103,13 +112,15 @@ struct SunburstPointerLayer: View {
             case let .segment(segment): segment.node.map { .node($0, hasChildren: segment.hasChildren) } ?? .nothing
             case .none: .nothing
             }
-            if menuTarget != menu { menuTarget = menu }
+            updateMenuTarget(.hovered(menu))
             if model.hovered != segment { model.hovered = segment }
         }
     }
 
     /// A click drills into a folder (the center goes up); a ⌘-click selects or deselects a segment.
     private func click(at point: CGPoint) {
+        // A control-click opens the context menu only.
+        if ChartSelection.isMenuClick { return }
         let target = target(at: point)
         if ChartSelection.isSelectClick {
             guard case let .segment(segment) = target else { return }

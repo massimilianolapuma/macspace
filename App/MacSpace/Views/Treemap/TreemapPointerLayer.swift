@@ -27,16 +27,20 @@ struct TreemapPointerLayer: View {
                     updateHover()
                 case .ended:
                     pointer = nil
+                    updateMenuTarget(.hoverEnded)
                     if let id = model.hoveredTile?.id, id == mapHoveredID { model.hoveredTile = nil }
                 }
             }
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
-            .contextMenu { ChartContextMenu(model: model, target: menuTarget) }
+            .contextMenu {
+                ChartContextMenu(model: model, target: menuTarget) { updateMenuTarget(.menuActed) }
+            }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The tiles move under a still pointer: follow them while they settle.
+                updateMenuTarget(.chartChanged(shown: Set(model.tiles.compactMap(\.node))))
                 updateHover()
                 try? await Task.sleep(for: .seconds(max(motion.endsAt.timeIntervalSinceNow, 0) + 0.02))
                 if !Task.isCancelled { updateHover() }
@@ -68,6 +72,11 @@ struct TreemapPointerLayer: View {
         return hovered.node != nil && hovered.hasChildren
     }
 
+    private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
+        let next = menuTarget.applying(event)
+        if next != menuTarget { menuTarget = next }
+    }
+
     private func updateHover() {
         guard let pointer else { return }
         Perf.interval("treemap updateHover") {
@@ -75,7 +84,7 @@ struct TreemapPointerLayer: View {
             mapHoveredID = tile?.id
             let menu: ChartMenuTarget = tile.flatMap { tile in tile.node.map { .node($0, hasChildren: tile.hasChildren) } }
                 ?? .nothing
-            if menuTarget != menu { menuTarget = menu }
+            updateMenuTarget(.hovered(menu))
             if model.hoveredTile != tile { model.hoveredTile = tile }
         }
     }
@@ -83,6 +92,8 @@ struct TreemapPointerLayer: View {
     /// A tile with children drills into it; on a section that includes its header. A ⌘-click
     /// selects or deselects the tile instead.
     private func click(at point: CGPoint) {
+        // A control-click opens the context menu only.
+        if ChartSelection.isMenuClick { return }
         guard let tile = motion.hitTest(point, canvas: canvas, at: .now) else { return }
         if ChartSelection.isSelectClick {
             ChartSelection.toggle(tile.node, in: model)
