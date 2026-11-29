@@ -124,16 +124,22 @@ private struct DuplicatesResult: View {
                         .padding(.vertical, 2)
                 }
                 HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                        Text("\(ticked.count) di \(copies)")
-                        Text(verbatim: "·").accessibilityHidden(true)
-                        Text(verbatim: Formatters.bytes(ticked.reduce(0) { $0 + $1.record.length }))
+                    HStack(spacing: 0) {
+                        // Every copy at once, in the groups' first column (#45).
+                        SectionTickBox(state: model.bulkTickState(of: search), action: model.bulkTickAction(of: search),
+                                       isEnabled: copies > 0) { model.applyBulkTick(to: search) }
+                        HStack(spacing: 4) {
+                            Text("\(ticked.count) di \(copies)")
+                            Text(verbatim: "·").accessibilityHidden(true)
+                            Text(verbatim: Formatters.bytes(ticked.reduce(0) { $0 + $1.record.length }))
+                        }
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .accessibilityElement(children: .combine)
+                        .font(.caption)
+                        .foregroundStyle(FusionPalette.secondaryText(scheme))
+                        .padding(.leading, WindowLayout.checkboxTextGap)
                     }
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .accessibilityElement(children: .combine)
-                    .font(.caption)
-                    .foregroundStyle(FusionPalette.secondaryText(scheme))
                     .layoutPriority(1)
                     Spacer(minLength: 4)
                     TrashButton(model: model, prominent: false, isEnabled: !ticked.isEmpty) {

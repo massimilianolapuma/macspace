@@ -100,6 +100,34 @@ extension ScanModel {
         search.groups.flatMap { group in group.copies.filter { isTicked($0, in: group) } }
     }
 
+    /// The footer checkbox's state (#45), over every copy of every group, hidden ones included. It is
+    /// never `.all`: one copy of each group always stays.
+    func bulkTickState(of search: DuplicateSearch) -> BulkTick.State {
+        let copies = search.groups.reduce(0) { $0 + $1.copies.count }
+        return BulkTick.state(ticked: tickedDuplicates(search).count, of: copies)
+    }
+
+    /// What a click on the footer checkbox does.
+    func bulkTickAction(of search: DuplicateSearch) -> BulkTick.Action {
+        let preselected = search.groups.reduce(0) { sum, group in sum + group.copies.count(where: group.preselected) }
+        return BulkTick.action(for: bulkTickState(of: search), preselected: preselected)
+    }
+
+    /// A click on the footer checkbox: applies its action to every copy. "Tick all" keeps each
+    /// group's original.
+    func applyBulkTick(to search: DuplicateSearch) {
+        let action = bulkTickAction(of: search)
+        for group in search.groups {
+            for copy in group.copies {
+                switch action {
+                case .untickAll: duplicateTicks[copy.node] = false
+                case .restorePreselection: duplicateTicks[copy.node] = nil
+                case .tickAll: duplicateTicks[copy.node] = copy.node != group.original.node
+                }
+            }
+        }
+    }
+
     /// "Sposta nel Cestino…" of the section: the ticked copies, with their groups for the guard.
     func requestDuplicateTrash() {
         guard case let .found(search) = duplicates else { return }

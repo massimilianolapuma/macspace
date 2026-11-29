@@ -157,17 +157,23 @@ private struct SuggestionSection: View {
                     .padding(.vertical, 2)
             }
             HStack(spacing: 8) {
-                // Ticks, not the selection: "<n> di <m>" (R37).
-                HStack(spacing: 4) {
-                    Text("\(ticked.count) di \(suggestion.items.count)")
-                    Text(verbatim: "·").accessibilityHidden(true)
-                    Text(verbatim: Formatters.bytes(ticked.reduce(0) { $0 + $1.size }))
+                HStack(spacing: 0) {
+                    // Every item at once, in the items' checkbox column (#45).
+                    SectionTickBox(state: model.bulkTickState(of: suggestion), action: model.bulkTickAction(of: suggestion),
+                                   isEnabled: !suggestion.items.isEmpty) { model.applyBulkTick(to: suggestion) }
+                    // Ticks, not the selection: "<n> di <m>" (R37).
+                    HStack(spacing: 4) {
+                        Text("\(ticked.count) di \(suggestion.items.count)")
+                        Text(verbatim: "·").accessibilityHidden(true)
+                        Text(verbatim: Formatters.bytes(ticked.reduce(0) { $0 + $1.size }))
+                    }
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .accessibilityElement(children: .combine)
+                    .font(.caption)
+                    .foregroundStyle(FusionPalette.secondaryText(scheme))
+                    .padding(.leading, WindowLayout.checkboxTextGap)
                 }
-                .monospacedDigit()
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
-                .font(.caption)
-                .foregroundStyle(FusionPalette.secondaryText(scheme))
                 .layoutPriority(1)
                 Spacer(minLength: 4)
                 // Quieter than the selection bar's: one per section.
