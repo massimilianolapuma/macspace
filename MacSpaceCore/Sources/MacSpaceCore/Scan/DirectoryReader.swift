@@ -56,6 +56,16 @@ public enum DirectoryReader {
             listing.entries += batch.entries
             if !batch.complete { listing.isComplete = false }
         }
+        // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
+        // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
+        // when it cannot be examined: a mismatch then refuses (never allows) a move.
+        let base = path.hasSuffix("/") ? path : path + "/"
+        for index in listing.entries.indices where listing.entries[index].isFirmlink {
+            if let real = try? stat(path: base + listing.entries[index].name),
+               real.kind == listing.entries[index].kind {
+                listing.entries[index].resolveFirmlink(to: real)
+            }
+        }
         return listing
     }
 
@@ -219,7 +229,8 @@ public enum DirectoryReader {
             isDataless: flags & UInt32(SF_DATALESS) != 0,
             modificationTime: modificationTime,
             accessTime: accessTime,
-            privateSize: privateSize
+            privateSize: privateSize,
+            isFirmlink: flags & UInt32(SF_FIRMLINK) != 0
         )
     }
 
