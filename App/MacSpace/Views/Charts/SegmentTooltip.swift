@@ -34,6 +34,15 @@ struct SegmentTooltip: View {
     }
 
     var body: some View {
+        CardWidth(maxWidth: Self.width) { content }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(FusionPalette.tooltipFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(verbatim: subject.title)
                 .font(.callout.weight(.semibold))
@@ -69,12 +78,6 @@ struct SegmentTooltip: View {
                     .foregroundStyle(FusionPalette.secondaryText(scheme))
             }
         }
-        .frame(maxWidth: Self.width, alignment: .leading)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(FusionPalette.tooltipFill(scheme), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.12), radius: 8, y: 3)
     }
 
     /// Widest the card gets: long names and reasons wrap inside it.
@@ -102,5 +105,22 @@ struct SegmentTooltip: View {
         }
         .font(.callout)
         .padding(.top, 3)
+    }
+}
+
+/// The card's width: its content's own width up to `maxWidth`, with the height measured at that
+/// width. (`.frame(maxWidth:)` under the pointer layers' `.fixedSize()` measured the height at the
+/// unwrapped width, so a line that wrapped at `maxWidth` was drawn below the card, #48.)
+private struct CardWidth: Layout {
+    var maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
+        let width = min(content.sizeThatFits(.unspecified).width, proposal.width ?? maxWidth, maxWidth)
+        return content.sizeThatFits(ProposedViewSize(width: width, height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
