@@ -153,6 +153,28 @@ extension ScanModel {
         suggestion.items.filter(isTicked)
     }
 
+    /// The footer checkbox's state (#45), over every item, hidden ones included.
+    func bulkTickState(of suggestion: Suggestion) -> BulkTick.State {
+        BulkTick.state(ticked: suggestion.items.count(where: isTicked), of: suggestion.items.count)
+    }
+
+    /// What a click on the footer checkbox does.
+    func bulkTickAction(of suggestion: Suggestion) -> BulkTick.Action {
+        BulkTick.action(for: bulkTickState(of: suggestion), preselected: suggestion.items.count(where: \.preselected))
+    }
+
+    /// A click on the footer checkbox: applies its action to every item of `suggestion`.
+    func applyBulkTick(to suggestion: Suggestion) {
+        let action = bulkTickAction(of: suggestion)
+        for item in suggestion.items {
+            switch action {
+            case .untickAll: suggestionTicks[item.id] = false
+            case .restorePreselection: suggestionTicks[item.id] = nil
+            case .tickAll: suggestionTicks[item.id] = true
+            }
+        }
+    }
+
     /// Whether `suggestion`'s items are the highlighted ones.
     func isHighlighted(_ suggestion: Suggestion) -> Bool {
         isHighlighted(Set(suggestion.items.map(\.id)))

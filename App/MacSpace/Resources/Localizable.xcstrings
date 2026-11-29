@@ -124,6 +124,9 @@
     "Aggiornato" : {
 
     },
+    "Alcune spuntate" : {
+
+    },
     "Almeno una copia resta" : {
 
     },
@@ -598,6 +601,9 @@
     "Non spostati" : {
 
     },
+    "Non spuntate" : {
+
+    },
     "Non spuntato" : {
 
     },
@@ -680,6 +686,9 @@
 
     },
     "Rimuovi solo la copia locale…" : {
+
+    },
+    "Ripristina la preselezione" : {
 
     },
     "Ripristino" : {
@@ -773,6 +782,12 @@
     "Spunta" : {
 
     },
+    "Spunta tutte" : {
+
+    },
+    "Spuntate" : {
+
+    },
     "Spuntato" : {
 
     },
@@ -794,6 +809,9 @@
     "Togli la spunta" : {
 
     },
+    "Togli tutte le spunte" : {
+
+    },
     "Toglie la copia da questo Mac; il file resta nel cloud" : {
 
     },
@@ -810,6 +828,9 @@
 
     },
     "Trova file identici di almeno 1 MB. Legge il contenuto dei file." : {
+
+    },
+    "Tutte le voci" : {
 
     },
     "Ultima copia rimasta" : {
