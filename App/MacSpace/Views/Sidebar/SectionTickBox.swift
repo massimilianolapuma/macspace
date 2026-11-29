@@ -23,6 +23,8 @@ struct SectionTickBox: View {
             .accessibilityLabel(Text("Tutte le voci"))
             .accessibilityValue(stateTitle)
             .accessibilityAddTraits(.isToggle)
+            // `.ignore` drops the checkbox's own press: VO-Space acts through the default action.
+            .accessibilityAction { if isEnabled { perform() } }
             .accessibilityAction(named: actionTitle) { if isEnabled { perform() } }
     }
 
