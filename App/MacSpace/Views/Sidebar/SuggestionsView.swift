@@ -146,7 +146,7 @@ private struct SuggestionSection: View {
         VStack(alignment: .leading, spacing: 2) {
             header
             ForEach(expanded || hidden <= 0 ? suggestion.items : Array(suggestion.items.prefix(Self.collapsedCount))) {
-                SuggestionItemRow(model: model, item: $0)
+                SuggestionItemRow(model: model, item: $0, kind: suggestion.kind)
             }
             if hidden > 0 {
                 Button(expanded ? "Mostra meno" : "Mostra tutti (\(suggestion.items.count))") { expanded.toggle() }
@@ -242,6 +242,7 @@ private struct SuggestionSection: View {
 private struct SuggestionItemRow: View {
     let model: ScanModel
     let item: SuggestionItem
+    let kind: SuggestionKind
     @Environment(\.colorScheme) private var scheme
     @State private var hovering = false
 
@@ -274,6 +275,8 @@ private struct SuggestionItemRow: View {
         .accessibilityAction(named: ticked ? Text("Togli la spunta") : Text("Spunta")) {
             model.setTicked(item, !ticked)
         }
+        .finderActions { model.revealInFinder(paths: [item.path]) } copy: { model.copyPaths(paths: [item.path]) }
+        .contextMenu { SuggestionRowMenu(model: model, item: item, kind: kind) }
     }
 
     private var name: some View {

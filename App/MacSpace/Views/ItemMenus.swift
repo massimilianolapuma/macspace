@@ -79,3 +79,47 @@ struct NodeContextMenu: View {
             || (targets.count == 1 && model.verdicts[node]?.level == .protected))
     }
 }
+
+/// A suggestion row: its item alone (ticks are not a selection). The iCloud section never offers
+/// the Trash (#39), so its last item removes the local copy instead.
+struct SuggestionRowMenu: View {
+    let model: ScanModel
+    let item: SuggestionItem
+    let kind: SuggestionKind
+
+    var body: some View {
+        let ticked = model.isTicked(item)
+        FinderMenuItems(count: 1) { model.revealInFinder(paths: [item.path]) } copy: { model.copyPaths(paths: [item.path]) }
+        Divider()
+        Button("Mostra nel grafico") { model.reveal(item.id) }
+        Button { model.setTicked(item, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
+        Divider()
+        if kind == .cloudCopies {
+            Button("Rimuovi solo la copia locale…") { model.requestLocalCopy([item.id]) }
+                .disabled(model.trashUnavailableReason != nil)
+        } else {
+            Button("Sposta nel Cestino…") { model.requestTrash([item.id]) }
+                .disabled(model.trashUnavailableReason != nil)
+        }
+    }
+}
+
+/// A duplicate copy row: its copy alone. The Trash goes with its group, so the store keeps one
+/// copy of it; the last unticked copy cannot be ticked.
+struct DuplicateRowMenu: View {
+    let model: ScanModel
+    let copy: DuplicateCopy
+    let group: DuplicateGroup
+
+    var body: some View {
+        let ticked = model.isTicked(copy, in: group)
+        FinderMenuItems(count: 1) { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
+        Divider()
+        Button("Mostra nel grafico") { model.reveal(copy.node) }
+        Button { model.setTicked(copy, in: group, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
+            .disabled(!model.canToggle(copy, in: group))
+        Divider()
+        Button("Sposta nel Cestino…") { model.requestTrash([copy.node], keeping: [group]) }
+            .disabled(model.trashUnavailableReason != nil)
+    }
+}

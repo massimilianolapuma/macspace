@@ -336,6 +336,8 @@ private struct DuplicateCopyRow: View {
         .accessibilityAction(named: ticked ? Text("Togli la spunta") : Text("Spunta")) {
             model.setTicked(copy, in: group, !ticked)
         }
+        .finderActions { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
+        .contextMenu { DuplicateRowMenu(model: model, copy: copy, group: group) }
     }
 
     /// The path as the Finder names it (localized folder names), from the analysed folder when it
