@@ -83,6 +83,7 @@ struct TreemapView: View {
                     .accessibilityValue(Text(verbatim: subject.spokenValue))
                     .chartOpenAction(node: tile.node, hasChildren: tile.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: tile.node, model: model)
+                    .finderActions(node: tile.node, model: model)
             }
         }
     }

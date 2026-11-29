@@ -110,6 +110,22 @@ extension View {
         modifier(SelectionAction(node: node, model: model))
     }
 
+    /// "Mostra nel Finder" and "Copia percorso" on an element (#47), acting on it alone.
+    func finderActions(reveal: @escaping () -> Void, copy: @escaping () -> Void) -> some View {
+        accessibilityAction(named: Text("Mostra nel Finder"), reveal)
+            .accessibilityAction(named: Text("Copia percorso"), copy)
+    }
+
+    /// `finderActions` on a segment, tile or list row; none on a merged "altri" element (nil).
+    @ViewBuilder
+    func finderActions(node: NodeID?, model: ScanModel) -> some View {
+        if let node {
+            finderActions { model.revealInFinder([node]) } copy: { model.copyPaths([node]) }
+        } else {
+            self
+        }
+    }
+
     /// "Torna su" on the chart itself; registered only while there is a level above.
     @ViewBuilder
     func chartUpAction(enabled: Bool, _ goUp: @escaping () -> Void) -> some View {

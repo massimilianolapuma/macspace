@@ -109,6 +109,7 @@ struct SunburstView: View {
                     .accessibilityValue(Text(verbatim: subject.spokenValue))
                     .chartOpenAction(node: segment.node, hasChildren: segment.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: segment.node, model: model)
+                    .finderActions(node: segment.node, model: model)
             }
         }
     }

@@ -120,6 +120,8 @@ private struct BiggestRow: View {
         .accessibilityLabel(Text(verbatim: spokenLabel))
         .accessibilityValue(Text(verbatim: spokenValue))
         .selectionAction(node: row.id, model: model)
+        .finderActions(node: row.id, model: model)
+        .contextMenu { NodeContextMenu(model: model, node: row.id, hasChildren: canOpen) }
     }
 
     private var verdict: SafetyVerdict? { model.verdicts[row.id] }

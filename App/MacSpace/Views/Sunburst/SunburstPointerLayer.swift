@@ -15,6 +15,8 @@ struct SunburstPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The segment this layer last hovered, so leaving the chart never clears a list hover.
     @State private var chartHoveredID: String?
+    /// What a right-click acts on (#47): the last hover target, kept when the hover ends.
+    @State private var menuTarget: ChartMenuTarget = .nothing
 
     var body: some View {
         Color.clear
@@ -34,6 +36,7 @@ struct SunburstPointerLayer: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
+            .contextMenu { ChartContextMenu(model: model, target: menuTarget) }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The arcs move under a still pointer: follow them while they settle.
@@ -95,6 +98,12 @@ struct SunburstPointerLayer: View {
             if hover.overCenter != overCenter { hover.overCenter = overCenter }
             let segment: ArcSegment? = if case let .segment(segment) = target { segment } else { nil }
             chartHoveredID = segment?.id
+            let menu: ChartMenuTarget = switch target {
+            case .center: .center
+            case let .segment(segment): segment.node.map { .node($0, hasChildren: segment.hasChildren) } ?? .nothing
+            case .none: .nothing
+            }
+            if menuTarget != menu { menuTarget = menu }
             if model.hovered != segment { model.hovered = segment }
         }
     }

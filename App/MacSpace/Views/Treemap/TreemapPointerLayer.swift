@@ -13,6 +13,8 @@ struct TreemapPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The tile this layer last hovered, so leaving the map never clears a list hover.
     @State private var mapHoveredID: String?
+    /// What a right-click acts on (#47): the last hover target, kept when the hover ends.
+    @State private var menuTarget: ChartMenuTarget = .nothing
 
     var body: some View {
         Color.clear
@@ -31,6 +33,7 @@ struct TreemapPointerLayer: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
+            .contextMenu { ChartContextMenu(model: model, target: menuTarget) }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The tiles move under a still pointer: follow them while they settle.
@@ -70,6 +73,9 @@ struct TreemapPointerLayer: View {
         Perf.interval("treemap updateHover") {
             let tile = motion.hitTest(pointer, canvas: canvas, at: .now)
             mapHoveredID = tile?.id
+            let menu: ChartMenuTarget = tile.flatMap { tile in tile.node.map { .node($0, hasChildren: tile.hasChildren) } }
+                ?? .nothing
+            if menuTarget != menu { menuTarget = menu }
             if model.hoveredTile != tile { model.hoveredTile = tile }
         }
     }
