@@ -32,13 +32,14 @@ public enum DirectoryReader {
     }
 
     /// `read(_:includePrivateSize:)` with `persistentIDs` saying whether a volume (by device, with a
-    /// descriptor open on it) keeps inode numbers, so tests can stand for one that does not.
+    /// descriptor open on it) keeps inode numbers, so tests can stand for one that does not, and at
+    /// most `cap` held, as `read(path:includePrivateSize:cap:)` (#65).
     static func read(
         _ request: DirectoryRequest, includePrivateSize: Bool = false,
-        persistentIDs: (_ device: Int32, _ descriptor: Int32) -> Bool
+        persistentIDs: (_ device: Int32, _ descriptor: Int32) -> Bool, cap: Cap = .standard
     ) throws(DirectoryReadError) -> DirectoryListing {
         try read(path: request.path, expected: request.inode == 0 ? nil : (request.device, request.inode),
-                 persistentIDs: persistentIDs, includePrivateSize: includePrivateSize)
+                 persistentIDs: persistentIDs, includePrivateSize: includePrivateSize, cap: cap)
     }
 
     /// Whether the volume of `device`, on which `fd` is open, keeps an object's inode number for as
@@ -78,23 +79,43 @@ public enum DirectoryReader {
     /// next record) and makes `isComplete` false; so does a record length of 0 or past the buffer,
     /// which ends its batch, since the records after it cannot be located (`parseBatch`).
     /// When the calling task is cancelled, reading stops between batches and the listing so far
-    /// is returned, incomplete, without throwing.
+    /// is returned, incomplete, without throwing. So it does past `Cap.standard` (2 million
+    /// entries or 256 MiB of names), which bounds one read's memory (#65).
     /// With `includePrivateSize`, each entry also carries `privateSize` where the volume reports
     /// it; the scanner leaves it off, so its request stays exactly as without the option.
     public static func read(
         path: String, includePrivateSize: Bool = false
     ) throws(DirectoryReadError) -> DirectoryListing {
-        try read(path: path, expected: nil, persistentIDs: { _, _ in true }, includePrivateSize: includePrivateSize)
+        try read(path: path, includePrivateSize: includePrivateSize, cap: .standard)
     }
 
-    /// `read(path:includePrivateSize:)`, throwing `.replaced` when `expected` (device, inode) is
+    /// The most one listing holds (#65): a folder of millions of long names would otherwise cost
+    /// gigabytes per read, times the reads in flight. Typical folders hold far less.
+    struct Cap: Sendable, Equatable {
+        var entries: Int
+        /// UTF-8 bytes of all the names held.
+        var nameBytes: Int
+
+        static let standard = Cap(entries: 2_000_000, nameBytes: 256 << 20)
+    }
+
+    /// `read(path:includePrivateSize:)` holding at most `cap` (tests inject a small one).
+    static func read(
+        path: String, includePrivateSize: Bool = false, cap: Cap
+    ) throws(DirectoryReadError) -> DirectoryListing {
+        try read(path: path, expected: nil, persistentIDs: { _, _ in true }, includePrivateSize: includePrivateSize,
+                 cap: cap)
+    }
+
+    /// `read(path:includePrivateSize:cap:)`, throwing `.replaced` when `expected` (device, inode) is
     /// given and the folder opened is not that one: on another device, or, where `persistentIDs`
     /// says the volume keeps inode numbers, with another inode. The descriptor that is then listed
     /// is checked, with `fgetattrlist`: the attributes (`ATTR_CMN_DEVID`, `ATTR_CMN_FILEID`) the
     /// listing that named the folder, and `stat`, report, so they compare alike on every file system.
+    /// Both entry points (by path, by request) come through here, so both hold at most `cap`.
     private static func read(
         path: String, expected: (device: Int32, inode: UInt64)?, persistentIDs: (Int32, Int32) -> Bool,
-        includePrivateSize: Bool
+        includePrivateSize: Bool, cap: Cap
     ) throws(DirectoryReadError) -> DirectoryListing {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw DirectoryReadError(errno: errno) }
@@ -113,7 +134,8 @@ public enum DirectoryReader {
         let options = includePrivateSize ? UInt64(FSOPT_ATTR_CMN_EXTENDED) : 0
 
         var listing = DirectoryListing(entries: [], isComplete: true)
-        while true {
+        var nameBytes = 0
+        reading: while true {
             if Task.isCancelled {
                 listing.isComplete = false
                 break
@@ -125,8 +147,17 @@ public enum DirectoryReader {
             }
             if count == 0 { break }
             let batch = parseBatch(UnsafeRawBufferPointer(start: buffer, count: bulkBufferSize), count: Int(count))
-            listing.entries += batch.entries
             if !batch.complete { listing.isComplete = false }
+            for entry in batch.entries {
+                // Past the cap: the rest is left out, as an entry the file system failed on would be.
+                let bytes = entry.name.utf8.count
+                guard listing.entries.count < cap.entries, bytes <= cap.nameBytes - nameBytes else {
+                    listing.isComplete = false
+                    break reading
+                }
+                listing.entries.append(entry)
+                nameBytes += bytes
+            }
         }
         // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
         // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed

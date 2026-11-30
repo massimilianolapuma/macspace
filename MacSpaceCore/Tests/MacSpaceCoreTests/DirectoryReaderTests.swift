@@ -328,3 +328,55 @@ private func directoryRecord(_ name: String, mountStatus: UInt32) -> [UInt8] {
     #expect(batch.entries.map(\.name) == ["net", "mnt", "plain"])
     #expect(batch.entries.map(\.isMountPoint) == [true, true, false])
 }
+
+// #65: one read holds at most `DirectoryReader.Cap` of a folder, so a folder of millions of long
+// names cannot cost gigabytes per read; past the cap the listing is incomplete.
+
+@Test func listingCapIsPinned() {
+    #expect(DirectoryReader.Cap.standard == DirectoryReader.Cap(entries: 2_000_000, nameBytes: 256 << 20))
+}
+
+@Test func listingStopsIncompleteAtTheEntryCap() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    for i in 0..<5 { try fx.file("f\(i)", bytes: 1) }
+    let capped = try DirectoryReader.read(path: fx.root.path, cap: DirectoryReader.Cap(entries: 3, nameBytes: 1_000))
+    #expect(capped.entries.count == 3 && !capped.isComplete)
+    let exact = try DirectoryReader.read(path: fx.root.path, cap: DirectoryReader.Cap(entries: 5, nameBytes: 1_000))
+    #expect(exact.entries.count == 5 && exact.isComplete)
+}
+
+@Test func listingStopsIncompleteAtTheNameByteCap() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    for i in 0..<5 { try fx.file("f\(i)", bytes: 1) }   // 2 bytes of name each
+    let capped = try DirectoryReader.read(path: fx.root.path, cap: DirectoryReader.Cap(entries: 100, nameBytes: 5))
+    #expect(capped.entries.count == 2 && !capped.isComplete)
+    let exact = try DirectoryReader.read(path: fx.root.path, cap: DirectoryReader.Cap(entries: 100, nameBytes: 10))
+    #expect(exact.entries.count == 5 && exact.isComplete)
+}
+
+@Test func scanOfAFolderPastTheListingCapReadsItInPart() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    for i in 0..<5 { try fx.file("big/f\(i)", bytes: 1) }
+    try fx.file("small/f", bytes: 1)
+    let cap = DirectoryReader.Cap(entries: 3, nameBytes: 1_000)
+    let scanner = Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path)) {
+        path throws(DirectoryReadError) in try DirectoryReader.read(path: path, cap: cap)
+    }
+    let store = ScanStore(rootName: "fx", rootPath: fx.root.path, history: FakeChangeHistory(start: nil))
+    let summary = await scanner.scan(into: store)
+    #expect(!summary.wasCancelled && summary.partlyRead == 1)
+    let big = try #require(await store.node(atPath: fx.root.path + "/big"))
+    #expect(await store.unverifiedDirectories == [big])
+    #expect(await store.childCount(of: big) == 3)
+}
+
+@Test func readByRequestIsCappedToo() throws {   // #65 and #66 together
+    let fx = try Fixture(); defer { fx.cleanup() }
+    for i in 0..<5 { try fx.file("f\(i)", bytes: 1) }
+    let me = try DirectoryReader.stat(path: fx.root.path)
+    let request = DirectoryRequest(path: fx.root.path, device: me.device, inode: me.inode)
+    let capped = try DirectoryReader.read(request, persistentIDs: DirectoryReader.volumeHasPersistentIDs,
+                                          cap: DirectoryReader.Cap(entries: 3, nameBytes: 1_000))
+    #expect(capped.entries.count == 3 && !capped.isComplete)
+    #expect(try DirectoryReader.read(request).entries.count == 5)
+}
