@@ -102,7 +102,7 @@ struct LocalCopySheet: View {
                 .foregroundStyle(FusionPalette.secondaryText(scheme))
             if finder {
                 Button("Mostra nel Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: item.path)])
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileSystemPath: item.path)])
                 }
                 .controlSize(.small)
             }
