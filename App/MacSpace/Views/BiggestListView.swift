@@ -58,19 +58,47 @@ struct BiggestListView: View {
         .padding(.top, WindowLayout.gap)
     }
 
+    /// The largest few, or every child once expanded ("Mostra tutti", #55): lazy, the next page
+    /// asked for when the last row loaded comes on screen.
     private var rows: some View {
-        ScrollView {
-            VStack(spacing: 0) {  // at most `ScanModel.biggestLimit` rows: no need for lazy loading
-                ForEach(model.biggest) { row in
-                    BiggestRow(model: model, row: row, total: model.breadcrumb.last?.size ?? 0,
-                               colorMode: colorMode,
-                               hover: { hover(row, $0) },
-                               open: { model.drill(into: row.id) })
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    let rows = model.shownRows
+                    ForEach(rows) { row in
+                        BiggestRow(model: model, row: row, total: model.breadcrumb.last?.size ?? 0,
+                                   colorMode: colorMode,
+                                   hover: { hover(row, $0) },
+                                   open: { model.drill(into: row.id) })
+                            .id(row.id)
+                            .onAppear { if row.id == rows.last?.id { model.loadMoreRows() } }
+                    }
+                    if model.canExpandList { foot(proxy, first: rows.first?.id) }
                 }
+                .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
+                .padding(.bottom, WindowLayout.gap)
             }
-            .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
-            .padding(.bottom, WindowLayout.gap)
         }
+    }
+
+    /// "Mostra tutti (N)", or "Mostra meno" once expanded (back to the top of the list).
+    private func foot(_ proxy: ScrollViewProxy, first: NodeID?) -> some View {
+        HStack {
+            if model.listExpanded {
+                Button("Mostra meno") {
+                    model.collapseList()
+                    if let first { proxy.scrollTo(first, anchor: .top) }
+                }
+            } else {
+                Button("Mostra tutti (\(model.biggestTotal))") { model.expandList() }
+            }
+            Spacer(minLength: 0)
+        }
+        .buttonStyle(.link)
+        .font(.caption)
+        // Under the rows' names, as in the suggestions.
+        .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot + BiggestRow.iconLead)
+        .padding(.vertical, 6)
     }
 
     private func hover(_ row: NodeRow, _ inside: Bool) {

@@ -39,7 +39,10 @@ final class ScanModel {
         if case let .done(summary) = phase { summary.unreadable } else { 0 }
     }
     /// The folder the chart and the list are centred on.
-    var center: NodeID = FileTree.root
+    var center: NodeID = FileTree.root {
+        // The expanded list belongs to one folder (#55).
+        didSet { if center != oldValue { resetList() } }
+    }
     /// Bumped by every navigation the user starts (`beginNavigation`) and by a new scan: an action
     /// that resolves its target asynchronously (going up, reveal, a highlight's drill) applies only if
     /// no other navigation started meanwhile, so the latest click wins even when an earlier one
@@ -52,6 +55,19 @@ final class ScanModel {
     /// `segments` is set, so a lookup per chart element does not rebuild it.
     private(set) var segmentParents: [NodeID: NodeID] = [:]
     var biggest: [NodeRow] = []
+    /// How many children `center` has: "Mostra tutti (N)" when more than `biggestLimit` (#55).
+    var biggestTotal = 0
+
+    // The expanded list (`ScanModel+List.swift`, #55).
+
+    /// Whether the list shows every child of `center` (`listRows`), not only `biggest`.
+    var listExpanded = false
+    /// The children of `center` loaded so far, in list order, while `listExpanded`.
+    var listRows: [NodeRow] = []
+    /// The verdicts of `listRows`, merged into `verdicts` on every refresh.
+    @ObservationIgnored var listVerdicts: [NodeID: SafetyVerdict] = [:]
+    /// A page is on its way: `loadMoreRows` asks for one at a time.
+    @ObservationIgnored var listLoading = false
     /// From the scan root down to `center`.
     var breadcrumb: [NodeRow] = []
     /// Bytes per file category below `center`, non-zero entries only (for the legend).
@@ -444,6 +460,7 @@ final class ScanModel {
         guard isLatest(), store === self.store, center == self.center, chart == self.chart,
               chart == .sunburst || size == chartSize else { return }
         Perf.interval("refresh apply") { apply(snapshot, chart: chart, size: size) }
+        if listExpanded { await reloadList() }
         // Sizes grow while scanning and verdicts move with the environment: re-judge the selection.
         if !selection.isEmpty { changeSelection { $0 } }
     }
@@ -458,10 +475,13 @@ final class ScanModel {
         tilesSize = size
         tiles = snapshot.tiles
         biggest = snapshot.biggest
+        if biggestTotal != snapshot.childCount { biggestTotal = snapshot.childCount }
         // A row that left the list (a scan tick, a move, a navigation) sends no hover exit.
-        if let listFocus, !snapshot.biggest.contains(where: { $0.id == listFocus }) { self.listFocus = nil }
+        if let listFocus, !snapshot.biggest.contains(where: { $0.id == listFocus }),
+           !listRows.contains(where: { $0.id == listFocus }) { self.listFocus = nil }
         breadcrumb = snapshot.breadcrumb
-        if verdicts != snapshot.verdicts { verdicts = snapshot.verdicts }
+        let allVerdicts = listVerdicts.merging(snapshot.verdicts) { _, new in new }
+        if verdicts != allVerdicts { verdicts = allVerdicts }
         if categoryTotals != snapshot.categoryTotals { categoryTotals = snapshot.categoryTotals }
         if ageTotals != snapshot.ageTotals { ageTotals = snapshot.ageTotals }
         let merged = switch chart {
@@ -531,6 +551,7 @@ final class ScanModel {
         selection = []
         selectionTotal = 0
         highlighted = []
+        resetList()
         suggestions = []
         suggestionTicks = [:]
         pendingTrash = nil

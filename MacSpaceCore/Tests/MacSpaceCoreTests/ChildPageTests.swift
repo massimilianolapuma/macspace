@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MacSpaceCore
 
@@ -86,4 +87,34 @@ private func mergingStore() async -> ScanStore {
     #expect(tiles.contains { $0.node == nil })
     let children = await s.rows(childrenOf: FileTree.root, limit: .max).map(\.id)
     #expect(Set(drawn) == Set(children.prefix(drawn.count)))
+}
+
+// MARK: - Scale (run with MACSPACE_PERF=1)
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["MACSPACE_PERF"] == "1"))
+func childPageMillionChildren() async {
+    let s = ScanStore(rootName: "r", rootPath: "/r", home: "/nonexistent")
+    for chunk in stride(from: 0, to: 1_000_000, by: 50_000) {
+        _ = await s.insert((chunk..<chunk + 50_000).map { file("f\($0)", size: UInt64(4096 * (1 + $0 % 977))) },
+                           under: FileTree.root, parentPath: "/r", boundary: boundary)
+    }
+    let clock = ContinuousClock()
+    var first = ChildPage(rows: [], verdicts: [:], total: 0)
+    let cold = await clock.measure { first = await s.childPage(of: FileTree.root, offset: 0, limit: 500) }
+    let warm = await clock.measure { _ = await s.childPage(of: FileTree.root, offset: 500, limit: 500) }
+    print("childPage 1M: first page \(cold), next page \(warm)")
+    #expect(first.total == 1_000_000 && first.rows.count == 500)
+    // Timed in an optimized build only (`swift test -c release`): a debug sort of a million names
+    // takes seconds. Measured 2026-11-30: first page 167 ms, next page 1.4 ms.
+    #if !DEBUG
+    #expect(cold < .milliseconds(500), "first page took \(cold)")
+    #expect(warm < .milliseconds(50), "next page took \(warm)")
+    #endif
+}
+
+@Test func snapshotCountsTheCentersChildren() async {
+    let s = await store((0..<45).map { file("f\($0)", size: 4096) })
+    let snapshot = await s.snapshot(center: FileTree.root, chart: .sunburst(depth: 1), biggestLimit: 20)
+    #expect(snapshot.biggest.count == 20)
+    #expect(snapshot.childCount == 45)
 }

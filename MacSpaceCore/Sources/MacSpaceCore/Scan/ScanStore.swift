@@ -320,6 +320,8 @@ public actor ScanStore {
         public var tiles: [TreemapTile]
         /// The `biggestLimit` largest children of `center`.
         public var biggest: [NodeRow]
+        /// How many children `center` has in all ("Mostra tutti (N)", #55).
+        public var childCount: Int
         /// From the root down to and including `center`.
         public var breadcrumb: [NodeRow]
         /// Bytes per category below `center`, non-zero entries only.
@@ -340,8 +342,8 @@ public actor ScanStore {
         // discards the result. A center from another store (a stale request racing a new scan)
         // shows nothing.
         guard !Task.isCancelled, contains(center) else {
-            return Snapshot(segments: [], tiles: [], biggest: [], breadcrumb: [], categoryTotals: [:], ageTotals: [:],
-                            verdicts: [:])
+            return Snapshot(segments: [], tiles: [], biggest: [], childCount: 0, breadcrumb: [], categoryTotals: [:],
+                            ageTotals: [:], verdicts: [:])
         }
         var segments: [ArcSegment] = []
         var tiles: [TreemapTile] = []
@@ -357,7 +359,8 @@ public actor ScanStore {
         for id in segments.compactMap(\.node) + tiles.compactMap(\.node) + (biggest + crumbs).map(\.id) {
             verdicts[id] = judged(id)
         }
-        return Snapshot(segments: segments, tiles: tiles, biggest: biggest, breadcrumb: crumbs,
+        return Snapshot(segments: segments, tiles: tiles, biggest: biggest, childCount: childCount(of: center),
+                        breadcrumb: crumbs,
                         categoryTotals: categoryTotals(of: center), ageTotals: ageTotals(of: center),
                         verdicts: verdicts)
     }
