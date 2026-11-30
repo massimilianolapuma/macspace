@@ -50,11 +50,13 @@ extension ScanStore {
     ///    running app's bundle → `.containsProtected(reason)`; a folder whose contents were not all seen
     ///    (it or a folder inside it is a mount point, unreadable, dataless, not fully listed or not
     ///    descended by the scan, or a volume is mounted at or below it right now) → `.containsUnverified`;
-    /// 7. on disk, checked last, right before the move: gone → `.missing`; cannot be examined →
-    ///    `.failed`; another kind of object than scanned, another object (inode) than scanned, now a
-    ///    mount point, on a device the scan was not confined to, or a folder above it (up to the scan
-    ///    root) no longer a folder or another folder (inode) than scanned → `.changed`. Inodes are
-    ///    compared only where the scan recorded one (not for nodes filled by hand);
+    /// 7. on disk (`onDiskBlocker`), walking down from the scan root by descriptor without following
+    ///    links: gone (it or a folder above it) → `.missing`; cannot be examined → `.failed`; another
+    ///    kind of object than scanned, another object (inode) than scanned, now a mount point, on a
+    ///    device the scan was not confined to, or a folder above it (up to the scan root) now a link,
+    ///    no longer a folder, or another folder (inode, device) than scanned → `.changed`. Inodes and
+    ///    folder devices are compared only where the scan recorded them (not for nodes filled by
+    ///    hand). Run here too, so a replaced item reads `.changed` and step 8 never walks it;
     /// 8. a folder whose contents changed since the scan started holds something new that the
     ///    scan's rules would protect as a whole (as in step 6) → `.containsProtected(reason)`, or new
     ///    contents that cannot all be read (unlistable, listed in part, dataless, a mount point, on
@@ -64,18 +66,28 @@ extension ScanStore {
     ///    database), the folder's whole content on disk is read. New plain content moves along with
     ///    the folder, as in the Finder. All of it within `contentBudget` per call (10 s): items not
     ///    judged by then → `.containsUnverified`;
-    /// 9. `moveToTrash` throws → `.failed(error.localizedDescription)`.
+    /// then, when copies a duplicates search found are moved (`groups`), the duplicates guard
+    /// (`duplicateBlocker`), which reads every copy of the item's group;
+    /// 9. step 7 again, last, right before the move (#58): step 8 and the guard can take seconds,
+    ///    and nothing slow runs between this check and the move;
+    /// 10. `moveToTrash` throws → `.failed(error.localizedDescription)`.
     ///
-    /// `trashPreview` runs the same checks, through the same code, without step 9: what the Trash
-    /// sheet shows before the user confirms. A clean preview proves nothing here: all of it runs again.
+    /// `trashPreview` runs the same checks, through the same code, without steps 9 and 10: what the
+    /// Trash sheet shows before the user confirms. A clean preview proves nothing here: all of it
+    /// runs again.
     ///
     /// A hard-linked file whose counted link moved gives its bytes to a link still in the tree
     /// (`hardLinks`); `Moved.size` is what the root total dropped by, so it is 0 for such a link.
     ///
     /// Residuals (security review, documented):
-    /// - S3: the item and the folders above it are checked by kind, inode, mount status and device
-    ///   at step 7; only the window between that `stat` and the rename inside `moveToTrash` remains,
-    ///   and the mount table is read without waiting (`MNT_NOWAIT`).
+    /// - S3 (#58): the move goes by path (`FileManager.trashItem`, so the Finder's "Put Back" works),
+    ///   and the kernel resolves every component of that path again at rename time. Step 9 checks the
+    ///   item and every folder above it, from the scan root down, by descriptor and without following
+    ///   links, right before the move: a folder swapped for a link (or another folder) before then is
+    ///   refused. What remains is the window between that check and the rename inside `moveToTrash`
+    ///   (microseconds, no slow work in between), and links above the scan root, which the move
+    ///   follows as the scan did (the root's own inode is checked). The mount table is read once per
+    ///   call, without waiting (`MNT_NOWAIT`), before step 6.
     /// - S4: contents added after the scan are judged at step 8; only changes made while that check
     ///   runs, before the move, remain. Open files, running apps and mounts are read live.
     /// - S2: names are decoded lossily; `TrashGuard` refuses a path holding U+FFFD, and a descendant
@@ -116,11 +128,14 @@ extension ScanStore {
 
     /// `trash` with the mount table injectable for tests: `mountPoints` returns every mount-on
     /// path, or nil when they cannot be read. `contentBudget` bounds step 8 for the whole call.
+    /// `afterSlowChecks` (tests only) is called for each item that passed steps 1–8 and the
+    /// duplicates guard, right before step 9: what changes on disk then must still be caught.
     func trash(_ ids: Set<NodeID>, actions: any DiskActions, packages: any PackageProbe,
                openFiles: @Sendable () -> OpenFileSet, expectedVerdicts: [NodeID: SafetyVerdict]?,
                mountPoints: () -> [String]?, contentBudget: Duration = .seconds(10),
                keeping groups: [DuplicateGroup]? = nil,
-               attributes: (String) -> FileAttributes? = { SystemFileContentReader().attributes($0) }) -> TrashOutcome {
+               attributes: (String) -> FileAttributes? = { SystemFileContentReader().attributes($0) },
+               afterSlowChecks: (NodeID) -> Void = { _ in }) -> TrashOutcome {
         defer { verdictCache.removeAll() }
         let items = topMost(ids, keepingRemoved: true)
         var outcome = TrashOutcome()
@@ -142,8 +157,16 @@ extension ScanStore {
                 outcome.skipped.append(TrashOutcome.Skipped(node: id, name: name, reason: reason))
                 continue
             }
+            afterSlowChecks(id)
+            // 9. Last, right before the move, with nothing slow in between (#58): step 8 and the
+            //    duplicates guard can take seconds, during which a folder above it may be swapped.
+            let path = tree.path(of: id)
+            if let reason = onDiskBlocker(id, devices: check.devices) {
+                outcome.skipped.append(TrashOutcome.Skipped(node: id, name: name, reason: reason))
+                continue
+            }
             do {
-                let trashed = try actions.moveToTrash(tree.path(of: id))
+                let trashed = try actions.moveToTrash(path)
                 let before = tree.size(FileTree.root)
                 let counted = countedLinks(atOrBelow: id)
                 tree.remove(id)
@@ -161,8 +184,8 @@ extension ScanStore {
 
     /// What `trash` would do with each `topMost` item of `ids`, without moving anything: the reason
     /// it would skip each one that may not go (absent: it would move). The same checks, in the same
-    /// order (the call-level ones, then steps 1–8), through the same code; step 9 (the move) is all
-    /// it leaves out. It never changes the tree and judges against the environment the store has
+    /// order (the call-level ones, then steps 1–8 and the duplicates guard), through the same code;
+    /// steps 9 and 10 (step 7 again, the move) are all it leaves out. It never changes the tree and judges against the environment the store has
     /// now (it sets none): what the rows on screen show. What it says holds for the moment it ran;
     /// `trash` checks everything again before each move.
     public func trashPreview(_ ids: Set<NodeID>, packages: any PackageProbe, openFiles: @Sendable () -> OpenFileSet,
@@ -262,7 +285,8 @@ extension ScanStore {
     private func blocker(_ id: NodeID, _ check: TrashCheck) -> TrashSkip? {
         trashBlocker(id, open: check.open, packages: check.packages, mounts: check.mounts, devices: check.devices,
                      comparesVerdict: check.expectedVerdicts != nil, expectedVerdict: check.expectedVerdicts?[id])
-            // 8. Contents added since the scan, last (after step 7 proved it is the scanned object).
+            // 8. Contents added since the scan (after step 7 proved it is the scanned object, which
+            //    step 9 proves again after this walk).
             ?? (tree.kind(id) == .directory
                 ? contentBlocker(id, path: tree.path(of: id), changes: check.changes[id], devices: check.devices,
                                  deadline: check.deadline)
@@ -330,25 +354,70 @@ extension ScanStore {
         //    that must never go, or contents never seen.
         if MountTable.hasMount(atOrBelow: path, in: mounts) { return .containsUnverified }
         if kind == .directory, let reason = subtreeBlocker(id, path: path) { return reason }
-        // 7. On disk, last: the same kind of object, on a scanned device, reached through the same folders.
+        // 7. On disk: the same object, reached through the same folders (again as step 9, last).
+        return onDiskBlocker(id, devices: devices)
+    }
+
+    /// Steps 7 and 9 of `trash`: whether `id` is, on disk right now, the object the scan read,
+    /// reached through the folders the scan read. Walks down from the scan root by descriptor, one
+    /// component at a time, following no link below the root: the root is opened by its path (links
+    /// above it, such as `/tmp` or `/var`, are the system's and resolve as the move will resolve
+    /// them; the root itself must not be one), then each folder is opened inside the previous one
+    /// (`O_NOFOLLOW`) and must be a folder with the inode and device the scan recorded (where it
+    /// recorded them: not for nodes filled by hand). The firmlinks of the startup disk (`/Users`,
+    /// `/private`…) are crossed as any lookup crosses them, and the scan recorded the folder they
+    /// lead to (#46). The item itself is then examined inside its verified folder, not followed.
+    /// Gone (it or a folder above it) → `.missing`; cannot be examined → `.failed`; a folder above
+    /// it that is a link, no folder, or another folder or device than scanned → `.changed`; the item
+    /// another kind or object (inode) than scanned, now a mount point, or on a device outside
+    /// `devices` → `.changed`.
+    func onDiskBlocker(_ id: NodeID, devices: Set<Int32>) -> TrashSkip? {
+        var folders: [NodeID] = []
+        var cursor = tree.parent(id)
+        while let folder = cursor {
+            folders.append(folder)
+            cursor = tree.parent(folder)
+        }
+        guard folders.last == FileTree.root else { return .changed }
+        var descriptor: Int32 = -1
+        defer { if descriptor >= 0 { close(descriptor) } }
+        for folder in folders.reversed() {
+            let flags = O_SEARCH | O_NOFOLLOW | O_CLOEXEC
+            let next = folder == FileTree.root
+                ? open(tree.path(of: folder), flags)
+                : openat(descriptor, tree.name(folder), flags)
+            guard next >= 0 else { return Self.folderFailure(DirectoryReadError(errno: errno)) }
+            if descriptor >= 0 { close(descriptor) }
+            descriptor = next
+            guard let entry = try? DirectoryReader.stat(descriptor: descriptor), entry.kind == .directory,
+                  Self.sameObject(entry, inode: tree.inode(folder)),
+                  Self.sameDevice(entry, device: tree.device(ofDirectory: folder)) else { return .changed }
+        }
         let entry: DirectoryEntry
         do {
-            entry = try DirectoryReader.stat(path: path)
+            entry = try DirectoryReader.stat(name: tree.name(id), in: descriptor)
         } catch .notFound {
             return .missing
         } catch {
             return .failed(Self.message(for: error))
         }
-        if let change = Self.onDiskChange(entry, kind: kind, devices: devices) { return change }
-        if !Self.sameObject(entry, inode: tree.inode(id)) { return .changed }
-        var ancestor = tree.parent(id)
-        while let a = ancestor {
-            guard let folder = try? DirectoryReader.stat(path: tree.path(of: a)), folder.kind == .directory,
-                  Self.sameObject(folder, inode: tree.inode(a)) else { return .changed }
-            ancestor = tree.parent(a)
-        }
-        return nil
+        if let change = Self.onDiskChange(entry, kind: tree.kind(id), devices: devices) { return change }
+        return Self.sameObject(entry, inode: tree.inode(id)) ? nil : .changed
     }
+
+    /// What a folder above an item that cannot be opened means: gone → `.missing`; not readable →
+    /// `.failed`; anything else (a link, not a folder) → `.changed`.
+    private static func folderFailure(_ error: DirectoryReadError) -> TrashSkip {
+        switch error {
+        case .notFound: .missing
+        case .permissionDenied: .failed(message(for: error))
+        default: .changed
+        }
+    }
+
+    /// Whether a fresh look at a folder finds it on the device the scan recorded (0 = unknown, not
+    /// compared).
+    static func sameDevice(_ entry: DirectoryEntry, device: Int32) -> Bool { device == 0 || entry.device == device }
 
     /// `.changed` when a fresh `stat` of an item no longer matches the scan: another kind than
     /// `kind`, a mount point, or a device outside `devices` (an empty set matches nothing).
