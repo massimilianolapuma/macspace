@@ -66,6 +66,8 @@ final class ScanModel {
     var listRows: [NodeRow] = []
     /// The verdicts of `listRows`, merged into `verdicts` on every refresh.
     @ObservationIgnored var listVerdicts: [NodeID: SafetyVerdict] = [:]
+    /// The `listRows` whose local copy can be removed, merged into `localCopyIDs` on every refresh.
+    @ObservationIgnored var listLocalCopies: Set<NodeID> = []
     /// The paging of `listRows`: what is loaded, what is in flight, from which tree state.
     @ObservationIgnored var list = ExpandedList()
     /// The wait state's intent for "Mostra tutti", until its first page lands.
@@ -93,6 +95,9 @@ final class ScanModel {
     /// The safety verdict of every node in `segments`, `tiles`, `biggest` and `breadcrumb`.
     /// Provisional while scanning (sizes and last uses still grow); recomputed when the scan ends.
     var verdicts: [NodeID: SafetyVerdict] = [:]
+    /// The items on screen whose local copy can be removed (`ScanStore.hasLocalCopy`): the item
+    /// menu offers "Rimuovi solo la copia locale…" on them (#54).
+    var localCopyIDs: Set<NodeID> = []
     /// Spotlight's last-used date (seconds since 1970) of hovered files, looked up once per file
     /// and scan (`scheduleLastUsedLookup`); a file Spotlight has no date for is absent.
     private(set) var spotlightLastUsed: [NodeID: UInt32] = [:]
@@ -164,6 +169,9 @@ final class ScanModel {
     /// Items picked for the Trash, as `ScanStore.resolveSelection` keeps them: top-most, never the
     /// root or protected. Change it with `toggleSelection` and `clearSelection`.
     var selection: Set<NodeID> = []
+    /// Whether the selection holds a cloud item with local data: the selection bar's and the item
+    /// menu's "Rimuovi … copia locale…" (#54). Set with `selection` by every re-resolve.
+    var selectionHasLocalCopies = false
     /// Bytes in `selection`, each counted once.
     var selectionTotal: UInt64 = 0
     /// The items of the suggestion whose header was clicked, outlined wherever they are on screen.
@@ -505,6 +513,13 @@ final class ScanModel {
         breadcrumb = snapshot.breadcrumb
         let allVerdicts = listVerdicts.merging(snapshot.verdicts) { _, new in new }
         if verdicts != allVerdicts { verdicts = allVerdicts }
+        // What the snapshot shows it decides; the expanded list's other rows keep their pages' say.
+        var copies = listLocalCopies
+        for id in snapshot.segments.compactMap(\.node) + snapshot.tiles.compactMap(\.node) + snapshot.biggest.map(\.id) {
+            copies.remove(id)
+        }
+        copies.formUnion(snapshot.localCopies)
+        if localCopyIDs != copies { localCopyIDs = copies }
         if categoryTotals != snapshot.categoryTotals { categoryTotals = snapshot.categoryTotals }
         if ageTotals != snapshot.ageTotals { ageTotals = snapshot.ageTotals }
         let merged = switch chart {
@@ -549,6 +564,7 @@ final class ScanModel {
         hovered = nil
         hoveredTile = nil
         verdicts = [:]
+        localCopyIDs = []
         spotlightLastUsed = [:]
         lastUsedRequested = []
         lastUsedRest?.cancel()
@@ -572,6 +588,7 @@ final class ScanModel {
         selectionWork = nil
         scanSettled = false
         selection = []
+        selectionHasLocalCopies = false
         selectionTotal = 0
         highlighted = []
         resetList()

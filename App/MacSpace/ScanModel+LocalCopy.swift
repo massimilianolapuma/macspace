@@ -1,22 +1,25 @@
-import Foundation
+import AppKit
 import MacSpaceCore
 
 /// Removing the local copy of cloud items (#39). `ScanStore.evictLocalCopies` re-checks each item
 /// and is the only code that evicts; this side opens the sheet and refreshes what is on screen.
 extension ScanModel {
-    /// Whether any of `ids` is a cloud item holding local data (the selection bar's button).
-    func hasLocalCopies(_ ids: Set<NodeID>) async -> Bool {
-        guard let store, !ids.isEmpty else { return false }
-        return !(await store.localCopies(ids)).isEmpty
+    /// Whether the item menu offers "Rimuovi solo la copia locale…" on `node` (#54): with others
+    /// selected it acts on the selection, so whether the selection holds such an item; else
+    /// whether `node` is one.
+    func canRemoveLocalCopy(of node: NodeID) -> Bool {
+        menuTargets(for: node).count > 1 ? selectionHasLocalCopies : localCopyIDs.contains(node)
     }
 
-    /// Opens the local-copy sheet on the cloud items of `ids` (the selection, or a suggestion's
-    /// ticks); nothing when none is one, or while the Trash is unavailable (the same reasons).
+    /// Opens the local-copy sheet on the cloud items of `ids` (the selection, a suggestion's ticks,
+    /// an item menu's targets). A beep instead when none is one any more (the sheet asks iCloud
+    /// afresh) or while the Trash is unavailable (the same reasons): a click never does nothing.
     func requestLocalCopy(_ ids: [NodeID]) {
-        guard let store, trashUnavailableReason == nil else { return }
+        guard let store, trashUnavailableReason == nil else { return NSSound.beep() }
         Task {
             let copies = await store.localCopies(Set(ids))
-            guard store === self.store, !copies.isEmpty else { return }
+            guard store === self.store else { return }
+            guard !copies.isEmpty else { return NSSound.beep() }
             pendingLocalCopy = copies
         }
     }

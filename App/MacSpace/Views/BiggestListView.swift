@@ -164,6 +164,7 @@ private struct BiggestRow: View {
         .selectionAction(node: row.id, model: model)
         .finderActions(node: row.id, model: model)
         .previewAction(preview) { model.preview([row.id], clicked: row.id) }
+        .localCopyAction(node: row.id, model: model)
         .contextMenu { NodeContextMenu(model: model, node: row.id, hasChildren: canOpen, preview: preview) }
     }
 
