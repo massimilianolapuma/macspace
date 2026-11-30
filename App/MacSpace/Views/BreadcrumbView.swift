@@ -10,36 +10,46 @@ struct BreadcrumbView: View {
     let model: ScanModel
     @Environment(\.colorScheme) private var scheme
 
-    /// One component on screen: a crumb (its index in the path) or the collapsed middle.
+    /// One component on screen: a crumb (its position in the path, the folder, and whether it is
+    /// the folder shown) or the collapsed middle's folders. Each carries what it shows, taken when
+    /// the row is built: SwiftUI can update a row of the previous path after the path got shorter,
+    /// and a row reading the path by position then reads past its end (#75).
     private enum Item: Identifiable {
-        case crumb(Int)
-        case collapsed(ClosedRange<Int>)
+        case crumb(index: Int, row: NodeRow, isLast: Bool)
+        case collapsed([NodeRow])
 
         var id: Int {
             switch self {
-            case let .crumb(index): index
+            case let .crumb(index, _, _): index
             case .collapsed: -1
             }
         }
     }
 
     var body: some View {
-        let count = model.breadcrumb.count
+        let path = model.breadcrumb
+        let count = path.count
         ViewThatFits(in: .horizontal) {
-            row(Array(0..<count).map(Item.crumb)).fixedSize()
-            if count > 3 { row(collapsed(keeping: 2)).fixedSize() }
-            if count > 2 { row(collapsed(keeping: 1)).fixedSize() }
+            row(Self.crumbs(path, 0..<count)).fixedSize()
+            if count > 3 { row(Self.collapsed(path, keeping: 2)).fixedSize() }
+            if count > 2 { row(Self.collapsed(path, keeping: 1)).fixedSize() }
             // Last resort: the root as its icon alone, the last name cut in the middle.
-            row(count > 2 ? collapsed(keeping: 1) : Array(0..<count).map(Item.crumb), rootIconOnly: true)
+            row(count > 2 ? Self.collapsed(path, keeping: 1) : Self.crumbs(path, 0..<count), rootIconOnly: true)
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The components of `path` in `range`, as crumbs.
+    private static func crumbs(_ path: [NodeRow], _ range: Range<Int>) -> [Item] {
+        range.map { .crumb(index: $0, row: path[$0], isLast: $0 == path.count - 1) }
+    }
+
     /// The root, "…" for everything between, and the last `keeping` components.
-    private func collapsed(keeping: Int) -> [Item] {
-        let count = model.breadcrumb.count
-        return [.crumb(0), .collapsed(1...(count - keeping - 1))] + (count - keeping..<count).map(Item.crumb)
+    private static func collapsed(_ path: [NodeRow], keeping: Int) -> [Item] {
+        let count = path.count
+        return crumbs(path, 0..<1) + [.collapsed(Array(path[1...(count - keeping - 1)]))]
+            + crumbs(path, count - keeping..<count)
     }
 
     private func row(_ items: [Item], rootIconOnly: Bool = false) -> some View {
@@ -47,17 +57,17 @@ struct BreadcrumbView: View {
             ForEach(Array(items.enumerated()), id: \.element.id) { position, item in
                 if position > 0 { Self.chevron(scheme) }
                 switch item {
-                case let .crumb(index): crumb(at: index, iconOnly: rootIconOnly && index == 0 && items.count > 1)
-                case let .collapsed(range): middle(range)
+                case let .crumb(index, row, isLast):
+                    crumb(row, index: index, isLast: isLast, iconOnly: rootIconOnly && index == 0 && items.count > 1)
+                case let .collapsed(rows): middle(rows)
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func crumb(at index: Int, iconOnly: Bool) -> some View {
-        let row = model.breadcrumb[index]
-        if index == model.breadcrumb.count - 1 {
+    private func crumb(_ row: NodeRow, index: Int, isLast: Bool, iconOnly: Bool) -> some View {
+        if isLast {
             label(row, index: index, iconOnly: iconOnly)
                 .fontWeight(.semibold)
                 .foregroundStyle(FusionPalette.primaryText(scheme))
@@ -73,9 +83,9 @@ struct BreadcrumbView: View {
     }
 
     /// "…": the collapsed folders, each a jump back up.
-    private func middle(_ range: ClosedRange<Int>) -> some View {
+    private func middle(_ rows: [NodeRow]) -> some View {
         Menu {
-            ForEach(model.breadcrumb[range], id: \.id) { row in
+            ForEach(rows, id: \.id) { row in
                 Button { model.drill(into: row.id) } label: { Text(verbatim: row.name) }
             }
         } label: {

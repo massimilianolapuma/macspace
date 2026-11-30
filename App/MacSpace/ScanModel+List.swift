@@ -56,6 +56,7 @@ extension ScanModel {
         if !listRows.isEmpty { listRows = [] }
         list = ExpandedList()
         listVerdicts = [:]
+        listLocalCopies = []
         listReloadedAt = nil
         pendingMerged = nil
         if let intent = listIntent {
@@ -113,6 +114,16 @@ extension ScanModel {
         if listRows != list.rows { listRows = list.rows }
         let merged = verdicts.merging(page.verdicts) { _, new in new }
         if merged != verdicts { verdicts = merged }
+        // The page decides for its rows (#54).
+        if replacing { listLocalCopies = [] }
+        var copies = localCopyIDs
+        for row in page.rows {
+            listLocalCopies.remove(row.id)
+            copies.remove(row.id)
+        }
+        listLocalCopies.formUnion(page.localCopies)
+        copies.formUnion(page.localCopies)
+        if copies != localCopyIDs { localCopyIDs = copies }
     }
 
     /// Scrolls to and lights the rows a clicked "altri" stood for, once they are loaded.

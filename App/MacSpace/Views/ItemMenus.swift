@@ -69,8 +69,9 @@ struct CenterContextMenu: View {
     }
 }
 
-/// A chart element or a largest-items row. "Mostra nel Finder", "Copia percorso" and "Sposta nel
-/// Cestino…" act on the selection when `node` is selected with others; the rest on `node`.
+/// A chart element or a largest-items row. "Mostra nel Finder", "Copia percorso", "Sposta nel
+/// Cestino…" and "Rimuovi solo la copia locale…" (#54, only where it can act) act on the selection
+/// when `node` is selected with others; the rest on `node`.
 struct NodeContextMenu: View {
     let model: ScanModel
     let node: NodeID
@@ -113,6 +114,13 @@ struct NodeContextMenu: View {
         }
         .disabled(model.trashUnavailableReason != nil
             || (targets.count == 1 && model.verdicts[node]?.level == .protected))
+        if model.canRemoveLocalCopy(of: node) {
+            Button("Rimuovi solo la copia locale…") {
+                model.requestLocalCopy(targets)
+                acted()
+            }
+            .disabled(model.trashUnavailableReason != nil)
+        }
     }
 }
 
