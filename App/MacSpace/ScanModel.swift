@@ -39,7 +39,10 @@ final class ScanModel {
         if case let .done(summary) = phase { summary.unreadable } else { 0 }
     }
     /// The folder the chart and the list are centred on.
-    var center: NodeID = FileTree.root
+    var center: NodeID = FileTree.root {
+        // The expanded list belongs to one folder (#55).
+        didSet { if center != oldValue { resetList() } }
+    }
     /// Bumped by every navigation the user starts (`beginNavigation`) and by a new scan: an action
     /// that resolves its target asynchronously (going up, reveal, a highlight's drill) applies only if
     /// no other navigation started meanwhile, so the latest click wins even when an earlier one
@@ -52,6 +55,33 @@ final class ScanModel {
     /// `segments` is set, so a lookup per chart element does not rebuild it.
     private(set) var segmentParents: [NodeID: NodeID] = [:]
     var biggest: [NodeRow] = []
+    /// How many children `center` has: "Mostra tutti (N)" when more than `biggestLimit` (#55).
+    var biggestTotal = 0
+
+    // The expanded list (`ScanModel+List.swift`, #55).
+
+    /// Whether the list shows every child of `center` (`listRows`), not only `biggest`.
+    var listExpanded = false
+    /// The children of `center` loaded so far, in list order, while `listExpanded` (`list.rows`).
+    var listRows: [NodeRow] = []
+    /// The verdicts of `listRows`, merged into `verdicts` on every refresh.
+    @ObservationIgnored var listVerdicts: [NodeID: SafetyVerdict] = [:]
+    /// The paging of `listRows`: what is loaded, what is in flight, from which tree state.
+    @ObservationIgnored var list = ExpandedList()
+    /// The wait state's intent for "Mostra tutti", until its first page lands.
+    @ObservationIgnored var listIntent: Int?
+    /// When the expanded list was last reloaded for a tree change; while scanning, at most every
+    /// `listReloadInterval`.
+    @ObservationIgnored var listReloadedAt: ContinuousClock.Instant?
+    /// A clicked "altri"'s first index, waiting for its rows to load (`showMerged`).
+    @ObservationIgnored var pendingMerged: Int?
+    /// The index in `listRows` of the first item a clicked "altri" stood for: those rows light up
+    /// for a moment, and the list scrolls to the first (`listScrollTarget`).
+    var mergedFrom: Int?
+    /// The row the list should scroll to, top-aligned; the list clears it once there.
+    var listScrollTarget: NodeID?
+    /// Bumped to ask the window to show the inspector on "Elementi" (a click on "altri").
+    var inspectorRequest = 0
     /// From the scan root down to `center`.
     var breadcrumb: [NodeRow] = []
     /// Bytes per file category below `center`, non-zero entries only (for the legend).
@@ -453,6 +483,7 @@ final class ScanModel {
         guard isLatest(), store === self.store, center == self.center, chart == self.chart,
               chart == .sunburst || size == chartSize else { return }
         Perf.interval("refresh apply") { apply(snapshot, chart: chart, size: size) }
+        if listExpanded { listTreeMoved(to: snapshot.revision) }
         // Sizes grow while scanning and verdicts move with the environment: re-judge the selection.
         if !selection.isEmpty { changeSelection { $0 } }
     }
@@ -467,10 +498,13 @@ final class ScanModel {
         tilesSize = size
         tiles = snapshot.tiles
         biggest = snapshot.biggest
+        if biggestTotal != snapshot.childCount { biggestTotal = snapshot.childCount }
         // A row that left the list (a scan tick, a move, a navigation) sends no hover exit.
-        if let listFocus, !snapshot.biggest.contains(where: { $0.id == listFocus }) { self.listFocus = nil }
+        if let listFocus, !snapshot.biggest.contains(where: { $0.id == listFocus }),
+           !listRows.contains(where: { $0.id == listFocus }) { self.listFocus = nil }
         breadcrumb = snapshot.breadcrumb
-        if verdicts != snapshot.verdicts { verdicts = snapshot.verdicts }
+        let allVerdicts = listVerdicts.merging(snapshot.verdicts) { _, new in new }
+        if verdicts != allVerdicts { verdicts = allVerdicts }
         if categoryTotals != snapshot.categoryTotals { categoryTotals = snapshot.categoryTotals }
         if ageTotals != snapshot.ageTotals { ageTotals = snapshot.ageTotals }
         let merged = switch chart {
@@ -540,6 +574,7 @@ final class ScanModel {
         selection = []
         selectionTotal = 0
         highlighted = []
+        resetList()
         suggestions = []
         suggestionTicks = [:]
         pendingTrash = nil
@@ -776,15 +811,21 @@ final class ScanModel {
     /// show empty and nothing on screen names a node of the old one.
     private func swap(to new: ScanStore, rootName: String, target: ScanTarget, scannedAt: Date,
                       fullDiskAccess: Bool) async {
+        // An expanded list stays expanded when the folder is still there (#55).
+        let expandedThrough = listExpanded ? max(0, listRows.count - 1) : nil
         guard let old = store else {
             return install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess)
         }
         var mapped = FileTree.root
         var view: ScanStore.Snapshot?
         var laidOut: (chart: ChartKind, size: CGSize) = (chart, chartSize)
+        var sameFolder = false
         for _ in 0..<3 {
             let wanted = center
-            mapped = await Self.nearest(await old.path(of: wanted), in: new)
+            let oldPath = await old.path(of: wanted)
+            mapped = await Self.nearest(oldPath, in: new)
+            let newPath = await new.path(of: mapped)
+            sameFolder = oldPath != nil && oldPath == newPath
             laidOut = (chart, chartSize)
             let request: ChartRequest = switch laidOut.chart {
             case .sunburst: .sunburst(depth: Self.ringDepth)
@@ -803,6 +844,7 @@ final class ScanModel {
                 keepViews: view != nil)
         center = mapped
         if let view { apply(view, chart: laidOut.chart, size: laidOut.size) }
+        if let expandedThrough, sameFolder { expandList(through: expandedThrough, userInitiated: false) }
         if !kept.isEmpty { changeSelection { _ in kept } }
     }
 

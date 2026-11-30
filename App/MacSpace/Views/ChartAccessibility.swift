@@ -155,6 +155,13 @@ extension View {
         if enabled { accessibilityAction(named: Text("Torna su"), goUp) } else { self }
     }
 
+    /// "Mostra tutti" on a merged "altri" element, also its default action (#55): its items, in the
+    /// list.
+    @ViewBuilder
+    func mergedAction(isMerged: Bool, _ show: @escaping () -> Void) -> some View {
+        if isMerged { accessibilityAction(.default, show).accessibilityAction(named: Text("Mostra tutti"), show) } else { self }
+    }
+
     /// "Apri" on a segment or tile: drills into `node` when it has children to show.
     @ViewBuilder
     func chartOpenAction(node: NodeID?, hasChildren: Bool, _ open: @escaping (NodeID) -> Void) -> some View {

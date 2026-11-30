@@ -69,7 +69,7 @@ struct TreemapPointerLayer: View {
 
     private var isOverTarget: Bool {
         guard pointer != nil, let hovered = model.hoveredTile else { return false }
-        return hovered.node != nil && hovered.hasChildren
+        return hovered.node == nil || hovered.hasChildren
     }
 
     private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
@@ -102,7 +102,13 @@ struct TreemapPointerLayer: View {
             ChartSelection.toggle(tile.node, in: model)
             return
         }
-        guard let node = tile.node, tile.hasChildren else { return }
+        guard let node = tile.node else {
+            // "altri": its items, in the list (#55).
+            model.showMerged(parent: tile.parent,
+                             drawnSiblings: model.tiles.count { $0.parent == tile.parent && $0.node != nil })
+            return
+        }
+        guard tile.hasChildren else { return }
         model.drill(into: node)
     }
 }

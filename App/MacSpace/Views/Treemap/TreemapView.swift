@@ -84,6 +84,10 @@ struct TreemapView: View {
                     .chartOpenAction(node: tile.node, hasChildren: tile.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: tile.node, model: model)
                     .finderActions(node: tile.node, model: model)
+                    .mergedAction(isMerged: tile.node == nil) {
+                        model.showMerged(parent: tile.parent,
+                                         drawnSiblings: model.tiles.count { $0.parent == tile.parent && $0.node != nil })
+                    }
                     .previewAction(node: tile.node, kind: tile.kind, flags: tile.flags, model: model)
             }
         }

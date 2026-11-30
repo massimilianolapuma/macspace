@@ -44,6 +44,11 @@ public actor ScanStore {
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
     /// out).
     var unverifiedDirectories: Set<NodeID> = []
+    /// One folder's children in `children(of:)` order, for `childPage` (#55): sorted once per folder
+    /// state, so the list's later pages cost no new sort.
+    var childOrder: ChildOrderCache?
+    /// Bumped whenever cached verdicts are dropped: with `tree.revision`, a `ChildPage`'s revision.
+    var verdictEpoch = 0
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
     /// by hand call it themselves): records the devices the scan was confined to and the
@@ -225,6 +230,38 @@ public actor ScanStore {
         return tree.largestChildren(of: id, limit: limit).map { stamped(tree.row($0)) }
     }
 
+    /// The tree's and the verdicts' state together: `ChildPage.revision`, `Snapshot.revision`.
+    var listRevision: Int { tree.revision &+ verdictEpoch }
+
+    /// The number of children of `id`; 0 for an ID that is not in this tree.
+    public func childCount(of id: NodeID) -> Int {
+        guard contains(id) else { return 0 }
+        var count = 0
+        tree.forEachChild(of: id) { _ in count += 1 }
+        return count
+    }
+
+    /// Rows `offset ..< offset + limit` of `id`'s children in `children(of:)` order (the list's
+    /// order: size descending, then name), with their verdicts, and how many children it has in
+    /// all ("Mostra tutti", #55). The order is sorted once and kept while the folder is unchanged.
+    public func childPage(of id: NodeID, offset: Int, limit: Int) -> ChildPage {
+        guard contains(id) else { return ChildPage(rows: [], verdicts: [:], total: 0, revision: 0) }
+        let key = ChildOrderCache.Key(folder: id, treeRevision: tree.revision)
+        if childOrder?.key != key { childOrder = ChildOrderCache(key: key, order: tree.children(of: id)) }
+        let order = childOrder?.order ?? []
+        let start = max(0, min(offset, order.count))
+        let end = min(order.count, start + max(0, limit))
+        var verdicts: [NodeID: SafetyVerdict] = [:]
+        let rows = order[start..<end].map { id -> NodeRow in
+            let verdict = judged(id)
+            verdicts[id] = verdict
+            var row = tree.row(id)
+            row.safety = verdict.level
+            return row
+        }
+        return ChildPage(rows: rows, verdicts: verdicts, total: order.count, revision: listRevision)
+    }
+
     /// Bytes per age bucket below `id`, non-zero entries only.
     public func ageTotals(of id: NodeID) -> [AgeBucket: UInt64] { tree.ageTotals(id) }
 
@@ -288,6 +325,11 @@ public actor ScanStore {
         public var tiles: [TreemapTile]
         /// The `biggestLimit` largest children of `center`.
         public var biggest: [NodeRow]
+        /// How many children `center` has in all ("Mostra tutti (N)", #55).
+        public var childCount: Int
+        /// The tree and verdict state, as `ChildPage.revision`: the expanded list reloads only when
+        /// it moved.
+        public var revision: Int
         /// From the root down to and including `center`.
         public var breadcrumb: [NodeRow]
         /// Bytes per category below `center`, non-zero entries only.
@@ -308,8 +350,8 @@ public actor ScanStore {
         // discards the result. A center from another store (a stale request racing a new scan)
         // shows nothing.
         guard !Task.isCancelled, contains(center) else {
-            return Snapshot(segments: [], tiles: [], biggest: [], breadcrumb: [], categoryTotals: [:], ageTotals: [:],
-                            verdicts: [:])
+            return Snapshot(segments: [], tiles: [], biggest: [], childCount: 0, revision: 0, breadcrumb: [],
+                            categoryTotals: [:], ageTotals: [:], verdicts: [:])
         }
         var segments: [ArcSegment] = []
         var tiles: [TreemapTile] = []
@@ -325,7 +367,8 @@ public actor ScanStore {
         for id in segments.compactMap(\.node) + tiles.compactMap(\.node) + (biggest + crumbs).map(\.id) {
             verdicts[id] = judged(id)
         }
-        return Snapshot(segments: segments, tiles: tiles, biggest: biggest, breadcrumb: crumbs,
+        return Snapshot(segments: segments, tiles: tiles, biggest: biggest, childCount: childCount(of: center),
+                        revision: listRevision, breadcrumb: crumbs,
                         categoryTotals: categoryTotals(of: center), ageTotals: ageTotals(of: center),
                         verdicts: verdicts)
     }
@@ -334,4 +377,26 @@ public actor ScanStore {
         let device: Int32
         let inode: UInt64
     }
+}
+
+/// A page of a folder's children for the list (`ScanStore.childPage`).
+public struct ChildPage: Sendable {
+    public let rows: [NodeRow]
+    /// The verdict of every row, whose `safety` is that verdict's level.
+    public let verdicts: [NodeID: SafetyVerdict]
+    /// How many children the folder has in all.
+    public let total: Int
+    /// Changes whenever the tree or the verdicts change: pages with the same revision fit together.
+    public let revision: Int
+}
+
+/// `ScanStore.childOrder`: valid while the tree is unchanged (`FileTree.revision`).
+struct ChildOrderCache {
+    struct Key: Equatable {
+        let folder: NodeID
+        let treeRevision: Int
+    }
+
+    let key: Key
+    let order: [NodeID]
 }

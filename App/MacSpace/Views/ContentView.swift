@@ -79,6 +79,11 @@ struct ContentView: View {
             }
             .goesUpOnMouseBack(model: model)
             .onChange(of: inspectorShown) { lastInspectorShown = inspectorShown }
+            // A click on "altri" shows its items in the list (#55).
+            .onChange(of: model.inspectorRequest) {
+                inspectorTab = .items
+                inspectorShown = true
+            }
             .onChange(of: chart, initial: true) {
                 // Only relays out the current folder: a running scan carries on.
                 model.chart = chart
