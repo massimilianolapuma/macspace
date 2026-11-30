@@ -19,6 +19,15 @@ Website: https://massimilianolapuma.github.io/macspace/
 Each new version repeats steps 2 and 3: the release is signed ad hoc, so macOS treats every version as
 a new app.
 
+### What MacSpace keeps on your Mac
+
+To open quickly, MacSpace saves the last scan of the startup disk and of the last folder in
+`~/Library/Caches/com.massilp.macspace/Snapshots/`. These files hold the names, sizes and dates of
+everything scanned, including folders that only Full Disk Access can read (Mail, Messages, Documents…);
+they never hold file contents. The folder and its files are readable by your user alone, so other
+accounts on the Mac cannot read them. Apps that run as your user can, without Full Disk Access of their
+own: such an app can already read most of your files. To remove the saved scans, delete that folder.
+
 ## Build from source
 
 ```sh
