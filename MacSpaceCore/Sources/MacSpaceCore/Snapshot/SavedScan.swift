@@ -30,6 +30,11 @@ public struct SavedScan: Sendable {
     var installerIDs: [NodeID]
     var unverifiedDirectories: [NodeID]
     var scanDevices: [Int32]
+    /// The directories (by slot) whose listing the store this was taken from had from a saved scan
+    /// rather than from disk (`ScanStore.snapshotListings`); nil (all of them) for a scan read
+    /// from a file, which anyone running as the user can rewrite (#61). Never written to the file:
+    /// a refresh from a tree still in memory (`savedScan`) trusts what this launch read from disk.
+    var snapshotListings: FolderSet?
 
     /// One multiply-linked file: every link in the tree, in insertion order, and the one that
     /// carries its bytes.
@@ -71,7 +76,8 @@ extension ScanStore {
         links.sort { ($0.links.first ?? 0) < ($1.links.first ?? 0) }
         return SavedScan(target: target, startedAt: startedAt, hadFullDiskAccess: hadFullDiskAccess,
                          baseline: changeBaseline, tree: tree.saved(), hardLinks: links, installerIDs: installerIDs,
-                         unverifiedDirectories: unverifiedDirectories.sorted(), scanDevices: scanDevices.sorted())
+                         unverifiedDirectories: unverifiedDirectories.sorted(), scanDevices: scanDevices.sorted(),
+                         snapshotListings: snapshotListings)
     }
 
     /// A store showing `saved`, with ages measured from `now`: browsable and judged as a scanned

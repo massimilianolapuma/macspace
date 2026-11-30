@@ -129,6 +129,8 @@ public struct Scanner: Sendable {
         /// Directories whose listing is missing (never read, the scan was cancelled) or partial
         /// (an entry was left out, or the read was cut short by cancellation).
         var unverified: [NodeID] = []
+        /// Directories listed from a saved scan, not from disk (`DirectoryListing.isFromSnapshot`).
+        var fromSnapshot: [NodeID] = []
         let boundary = self.boundary
         let reader = self.reader
         await store.markScanStarted(rootInode: rootEntry?.inode ?? 0, rootDevice: rootEntry?.device ?? 0,
@@ -156,9 +158,11 @@ public struct Scanner: Sendable {
                     unverified.append(id)
                 case .unreadable:
                     unreadable += 1
-                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete, skipped):
+                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete, skipped,
+                               saved):
                     if partial { unverified.append(id) }
                     unreadable += skipped
+                    if saved { fromSnapshot.append(id) }
                     if incomplete { partlyRead += 1 }
                     pending.append(contentsOf: children)
                     files += fileCount
@@ -173,7 +177,8 @@ public struct Scanner: Sendable {
             }
         }
         unverified += pending.map(\.id)
-        await store.markScanFinished(allowedDevices: boundary.allowedDevices, unverifiedDirectories: unverified)
+        await store.markScanFinished(allowedDevices: boundary.allowedDevices, unverifiedDirectories: unverified,
+                                     savedListings: fromSnapshot)
         progress?(ScanProgress(filesSeen: files, bytesSeen: bytes, directoriesPending: 0))
 
         return ScanSummary(files: files, directories: directories, unreadable: unreadable, partlyRead: partlyRead,
@@ -188,9 +193,10 @@ public struct Scanner: Sendable {
         /// `incomplete`: the file system left an entry out (not cancellation), or the tree had no room
         /// for the entries (`ScanStore.Inserted.isComplete`), counted in `partlyRead`.
         /// `unreadable`: subfolders added unreadable without a read (`ScanStore.Inserted.unreadable`).
+        /// `saved`: the listing came from a saved scan (`DirectoryListing.isFromSnapshot`).
         case read(id: NodeID, children: [(id: NodeID, request: DirectoryRequest)], files: Int, directories: Int,
                   bytes: UInt64,
-                  partial: Bool, incomplete: Bool, unreadable: Int)
+                  partial: Bool, incomplete: Bool, unreadable: Int, saved: Bool)
         case unreadable
         case skipped(NodeID)
     }
@@ -221,7 +227,7 @@ public struct Scanner: Sendable {
         // Left out because the tree is full (#65): read in part, and none of it counted.
         guard inserted.isComplete else {
             return .read(id: id, children: [], files: 0, directories: 0, bytes: 0, partial: true, incomplete: true,
-                         unreadable: 0)
+                         unreadable: 0, saved: listing.isFromSnapshot)
         }
         let incomplete = !listing.isComplete && !cancelled
         let partial = !listing.isComplete || cancelled
@@ -229,6 +235,7 @@ public struct Scanner: Sendable {
             (id: $0.id, request: DirectoryRequest(path: $0.path, device: $0.device, inode: $0.inode))
         }
         return .read(id: id, children: children, files: files, directories: directories,
-                     bytes: inserted.bytes, partial: partial, incomplete: incomplete, unreadable: inserted.unreadable)
+                     bytes: inserted.bytes, partial: partial, incomplete: incomplete, unreadable: inserted.unreadable,
+                     saved: listing.isFromSnapshot)
     }
 }

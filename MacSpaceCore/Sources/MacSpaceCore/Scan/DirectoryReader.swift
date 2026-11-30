@@ -8,10 +8,15 @@ public struct DirectoryListing: Sendable, Equatable {
     /// was malformed) or reading stopped early because the task was cancelled: the directory may
     /// hold more than `entries`.
     public var isComplete: Bool
+    /// True for a saved scan's listing (`SavedScan.listingReader`), not read from disk now: it says
+    /// only what the snapshot file says, which any process of the user can rewrite (#61). The
+    /// scanner records such folders (`ScanStore.savedListings`) and `trash` reads them from disk.
+    public var isFromSnapshot: Bool
 
-    public init(entries: [DirectoryEntry], isComplete: Bool) {
+    public init(entries: [DirectoryEntry], isComplete: Bool, isFromSnapshot: Bool = false) {
         self.entries = entries
         self.isComplete = isComplete
+        self.isFromSnapshot = isFromSnapshot
     }
 }
 

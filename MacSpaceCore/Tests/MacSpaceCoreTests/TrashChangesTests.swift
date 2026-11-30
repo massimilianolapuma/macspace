@@ -126,13 +126,13 @@ private func changed(_ fx: Fixture, _ rels: String...) -> FakeChangeHistory {
     #expect(moved.isEmpty)
 }
 
-@Test func budgetExhaustedIsUnverified() async throws {
+@Test func budgetExhaustedIsTooLargeToVerify() async throws {
     let fx = try Fixture(); defer { fx.cleanup() }
     let bin = try Fixture(); defer { bin.cleanup() }
     try fx.file("a/old.txt", bytes: 100)
     let store = try await scanned(fx, history: FakeChangeHistory(answer: .untrusted))
     let (outcome, moved) = try await trashA(store, fx, bin, contentBudget: .zero)
-    #expect(outcome.skipped.map(\.reason) == [.containsUnverified])
+    #expect(outcome.skipped.map(\.reason) == [.tooLargeToVerify])
     #expect(moved.isEmpty)
 }
 
@@ -204,7 +204,7 @@ private func moveAwayAndBack(_ fx: Fixture) throws {
     }
 }
 
-/// Out of time while looking: unverified, never a move.
+/// Out of time while looking: too large to verify, never a move.
 @Test func movedWalkRespectsTheDeadline() async throws {
     let fx = try Fixture(); defer { fx.cleanup() }
     let bin = try Fixture(); defer { bin.cleanup() }
@@ -212,7 +212,7 @@ private func moveAwayAndBack(_ fx: Fixture) throws {
     let store = try await scanned(fx, history: try awayAndBackAnswer(fx))
     try moveAwayAndBack(fx)
     let (outcome, moved) = try await trashAt("P", store, fx, bin, contentBudget: .zero)
-    #expect(outcome.skipped.map(\.reason) == [.containsUnverified])
+    #expect(outcome.skipped.map(\.reason) == [.tooLargeToVerify])
     #expect(moved.isEmpty)
 }
 

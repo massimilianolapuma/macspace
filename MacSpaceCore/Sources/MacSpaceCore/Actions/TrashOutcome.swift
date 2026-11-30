@@ -29,6 +29,11 @@ public enum TrashSkip: Sendable, Hashable {
     /// folder a cancelled scan did not finish listing, or one whose listing left an entry out), so
     /// what it holds cannot be checked.
     case containsUnverified
+    /// Its contents could not all be checked on disk within the time a move may take (`trash`'s
+    /// content budget): typically a big folder of a tree shown from a saved scan, whose listings are
+    /// read from disk before anything inside them may go (#61). What was checked is remembered, so
+    /// trying again gets further; a full scan ("Analisi completa") makes the check unnecessary.
+    case tooLargeToVerify
     /// The scan is still running, so nothing was moved.
     case scanInProgress
     /// A duplicate copy (#42) that is no longer the version the search hashed, or no copy of any
