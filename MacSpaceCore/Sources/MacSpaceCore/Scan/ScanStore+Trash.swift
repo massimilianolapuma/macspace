@@ -40,7 +40,9 @@ extension ScanStore {
     /// Then per item, in this order:
     /// 1. removed already (it or a folder above it) → `.missing`;
     /// 2. `TrashGuard` refuses it, or the scan saw it as a mount point → `.refused`;
-    /// 3. a fresh `SafetyRules` verdict (not the cache) is protected → `.protected(reason)`; it
+    /// 3. a fresh `SafetyRules` verdict (not the cache) is protected → `.protected(reason)`; a
+    ///    `.leftover` whose age came from a saved scan has it read on disk first (`leftoverVerdict`,
+    ///    #61; past the budget → `.tooLargeToVerify`); it
     ///    differs from the one in `expectedVerdicts` (what the user confirmed: level, reason and
     ///    owner all compared), or the map has none for it → `.verdictChanged`;
     /// 4. a folder above it, up to `/`, is a package per `packages` → `.insidePackage`;
@@ -61,12 +63,14 @@ extension ScanStore {
     ///    another device) → `.containsUnverified`. The change history (`history`, one query per
     ///    call, from the baseline `markScanStarted` recorded) names the folders to list again;
     ///    without a baseline, or when it cannot vouch for a folder (dropped events, another volume
-    ///    database), the folder's whole content on disk is read. So is every folder at or below it
-    ///    whose listing a refresh took from a saved scan (`savedListings`): a snapshot file can be
-    ///    rewritten by any process of the user, so it never stands in for the disk here (#61).
+    ///    database), the folder's whole content on disk is read. Every folder at or below it whose
+    ///    listing a refresh took from a saved scan, and that was not yet found on disk as the tree has
+    ///    it, is listed from disk and held against the tree (`snapshotBlocker`): a snapshot file can
+    ///    be rewritten by any process of the user, so it never stands in for the disk here (#61).
     ///    New plain content moves along with
     ///    the folder, as in the Finder. All of it within `contentBudget` per call (10 s): items not
-    ///    judged by then → `.containsUnverified`;
+    ///    judged by then → `.tooLargeToVerify` (snapshot listings found as the tree has them stay
+    ///    checked, so a retry gets further);
     /// 9. `moveToTrash` throws → `.failed(error.localizedDescription)`.
     ///
     /// `trashPreview` runs the same checks, through the same code, without step 9: what the Trash
@@ -166,7 +170,9 @@ extension ScanStore {
     /// it would skip each one that may not go (absent: it would move). The same checks, in the same
     /// order (the call-level ones, then steps 1–8), through the same code; step 9 (the move) is all
     /// it leaves out. It never changes the tree and judges against the environment the store has
-    /// now (it sets none): what the rows on screen show. What it says holds for the moment it ran;
+    /// now (it sets none): what the rows on screen show. What it checks on disk for a tree from a
+    /// saved scan is kept (`unverifiedListings`, `anchorTimes`, #61), so the move after it pays
+    /// for none of it again. What it says holds for the moment it ran;
     /// `trash` checks everything again before each move.
     public func trashPreview(_ ids: Set<NodeID>, packages: any PackageProbe, openFiles: @Sendable () -> OpenFileSet,
                              expectedVerdicts: [NodeID: SafetyVerdict]?,
@@ -264,7 +270,8 @@ extension ScanStore {
     /// Steps 1–8 of `trash` for one item: the first failing one, or nil when it may move.
     private func blocker(_ id: NodeID, _ check: TrashCheck) -> TrashSkip? {
         trashBlocker(id, open: check.open, packages: check.packages, mounts: check.mounts, devices: check.devices,
-                     comparesVerdict: check.expectedVerdicts != nil, expectedVerdict: check.expectedVerdicts?[id])
+                     comparesVerdict: check.expectedVerdicts != nil, expectedVerdict: check.expectedVerdicts?[id],
+                     deadline: check.deadline)
             // 8. Contents added since the scan, last (after step 7 proved it is the scanned object).
             ?? (tree.kind(id) == .directory
                 ? contentBlocker(id, path: tree.path(of: id), changes: check.changes[id], devices: check.devices,
@@ -311,15 +318,16 @@ extension ScanStore {
     /// Checks 1–7 of `trash` for one item: the first failing one, or nil when it may move.
     private func trashBlocker(_ id: NodeID, open: OpenFileSet, packages: any PackageProbe,
                               mounts: [String], devices: Set<Int32>, comparesVerdict: Bool,
-                              expectedVerdict: SafetyVerdict?) -> TrashSkip? {
+                              expectedVerdict: SafetyVerdict?, deadline: ContinuousClock.Instant) -> TrashSkip? {
         // 1. Already moved (`remove` marks the whole subtree).
         if tree.flags(id).contains(.removed) { return .missing }
         let path = tree.path(of: id)
         // 2. The independent guard; a mount point is never moved (it would take a volume along).
         if TrashGuard.refusal(path: path, home: environment.home) != nil { return .refused }
         if tree.flags(id).contains(.mountPoint) { return .refused }
-        // 3. Fresh verdict, bypassing the cache.
-        let verdict = SafetyRules.evaluate(facts(id), in: environment)
+        // 3. Fresh verdict, bypassing the cache; a leftover's age read on disk when a snapshot gave it.
+        guard let verdict = leftoverVerdict(id, verdict: SafetyRules.evaluate(facts(id), in: environment),
+                                            deadline: deadline) else { return .tooLargeToVerify }
         if verdict.level == .protected { return .protected(verdict.reason) }
         // Not what the user saw when confirming (an app launched or quit meanwhile, another reason or
         // owner at the same level), or never confirmed at all (no verdict for it).

@@ -55,11 +55,31 @@ extension ScanStore {
                          category: tree.dominantCategory(id), isScanRoot: id == FileTree.root)
     }
 
-    /// The last use of the `L/<location>/<name>` folder `id` is at or below, found with the same
-    /// (case-insensitive) path match the rules use, so the two always agree on the anchor. It is
-    /// `id`'s own last use when there is no such folder, and 0 (unknown, judged recent) when that
-    /// folder lies above the scan root, since its other contents were not scanned.
+    /// The last use of the `L/<location>/<name>` folder `id` is at or below (`timeAnchor`): the
+    /// tree's, or what step 3 of `trash` read on disk when the tree's came from a saved scan
+    /// (`anchorTimes`, #61). It is `id`'s own last use when there is no such folder, and 0 (unknown,
+    /// judged recent) when that folder lies above the scan root, since its other contents were not
+    /// scanned.
     func anchorLastUsed(of id: NodeID, path: String) -> UInt32 {
+        switch timeAnchor(of: id, path: path) {
+        case .own: tree.lastUsed(id)
+        case .aboveRoot: 0
+        case let .node(anchor): anchorTimes[anchor] ?? tree.lastUsed(anchor)
+        }
+    }
+
+    /// Whose last use stands for `id`'s age as a leftover (`anchorLastUsed`).
+    enum TimeAnchor: Equatable {
+        /// `id` lies in no `L/<location>/<name>` folder: its own.
+        case own
+        /// That folder lies above the scan root.
+        case aboveRoot
+        case node(NodeID)
+    }
+
+    /// The `L/<location>/<name>` folder `id` is at or below, found with the same (case-insensitive)
+    /// path match the rules use, so the two always agree on the anchor.
+    func timeAnchor(of id: NodeID, path: String) -> TimeAnchor {
         let key = SafetyPaths.key(path)
         for entry in environment.paths.locations {
             guard let name = SafetyPaths.component(below: entry.path, path: path, key: key) else { continue }
@@ -67,12 +87,76 @@ extension ScanStore {
             let levels = path.utf8.dropFirst(anchorEnd).count { $0 == UInt8(ascii: "/") }
             var anchor = id
             for _ in 0..<levels {
-                guard let parent = tree.parent(anchor) else { return 0 }
+                guard let parent = tree.parent(anchor) else { return .aboveRoot }
                 anchor = parent
             }
-            return tree.lastUsed(anchor)
+            return .node(anchor)
         }
-        return tree.lastUsed(id)
+        return .own
+    }
+
+    /// Step 3 of `trash` for a `.leftover`: its age decides it is safe, and that age is the anchor's
+    /// last use, which a saved scan may have given (#61): a forged time would make a leftover used
+    /// last week (caution) look years old (safe). When the verdict hangs on the time (judged with an
+    /// unknown one it differs) and some listing at or above the anchor's contents came from a
+    /// snapshot (`snapshotListings`), the anchor's contents are read from disk once: their latest
+    /// use stands for the tree's from then on (`anchorTimes`, shown too), and the verdict is judged
+    /// again with it. Any other verdict is returned as it is; nil past `deadline`.
+    func leftoverVerdict(_ id: NodeID, verdict: SafetyVerdict, deadline: ContinuousClock.Instant) -> SafetyVerdict? {
+        guard verdict.reason == .leftover else { return verdict }
+        let path = tree.path(of: id)
+        guard case let .node(anchor) = timeAnchor(of: id, path: path), anchorTimes[anchor] == nil else { return verdict }
+        let f = facts(id)
+        let unknownAge = NodeFacts(path: f.path, name: f.name, kind: f.kind, flags: f.flags, size: f.size,
+                                   lastUsed: f.lastUsed, anchorLastUsed: 0, category: f.category,
+                                   isScanRoot: f.isScanRoot)
+        guard SafetyRules.evaluate(unknownAge, in: environment) != verdict, timesFromSnapshot(anchor) else {
+            return verdict
+        }
+        guard let time = lastUseOnDisk(anchor, deadline: deadline) else { return nil }
+        anchorTimes[anchor] = time
+        if time != tree.lastUsed(anchor) { dropVerdicts() }
+        return SafetyRules.evaluate(facts(id), in: environment)
+    }
+
+    /// Whether `anchor`'s last use came, in part, from a saved scan's listing: its parent's (a
+    /// file's own times) or one at or below it.
+    private func timesFromSnapshot(_ anchor: NodeID) -> Bool {
+        guard !snapshotListings.isEmpty else { return false }
+        if let parent = tree.parent(anchor), isSnapshotListed(parent) { return true }
+        var stack = [anchor]
+        while let node = stack.popLast() {
+            guard tree.kind(node) == .directory else { continue }
+            if isSnapshotListed(node) { return true }
+            tree.forEachChild(of: node) { stack.append($0) }
+        }
+        return false
+    }
+
+    /// `anchor`'s last use as the scan would read it now: a file's own, a folder's the latest of
+    /// everything below it (`lastUse`, from `tree.now`). 0 (unknown, judged recent) when anything
+    /// cannot be read; nil past `deadline`.
+    private func lastUseOnDisk(_ anchor: NodeID, deadline: ContinuousClock.Instant) -> UInt32? {
+        let path = tree.path(of: anchor)
+        func use(_ entry: DirectoryEntry) -> UInt32 {
+            Self.lastUse(modification: entry.modificationTime, access: entry.accessTime, now: tree.now)
+        }
+        guard tree.kind(anchor) == .directory else { return (try? contentDisk.stat(path)).map(use) ?? 0 }
+        var latest: UInt32 = 0
+        var stack = [path]
+        while let folder = stack.popLast() {
+            guard ContinuousClock.now < deadline else { return nil }
+            guard let listing = try? contentDisk.read(folder), listing.isComplete else { return 0 }
+            let prefix = folder.hasSuffix("/") ? folder : folder + "/"
+            for entry in listing.entries {
+                if entry.kind == .directory {
+                    stack.append(prefix + entry.name)
+                } else {
+                    latest = max(latest, use(entry))
+                }
+            }
+        }
+        return latest
     }
 
     /// `path` with runs of `/` collapsed and trailing slashes removed (`/` stays `/`).

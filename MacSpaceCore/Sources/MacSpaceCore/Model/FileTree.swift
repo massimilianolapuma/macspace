@@ -278,6 +278,13 @@ public final class FileTree {
         return dirDevices[Int(slot)]
     }
 
+    /// The directory `id`'s slot, dense from 0 in the order directories were added; -1 for
+    /// anything else.
+    func directorySlot(_ id: NodeID) -> Int { Int(dirSlots[Int(id)]) }
+
+    /// How many directories the tree holds (slots `0 ..< directoryCount`).
+    var directoryCount: Int { dirDevices.count }
+
     /// Records the directory `id`'s device (the root's, read when the scan starts).
     public func setDevice(_ device: Int32, forDirectory id: NodeID) {
         let slot = dirSlots[Int(id)]

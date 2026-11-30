@@ -102,10 +102,10 @@ private func changed(_ fx: Fixture, _ rels: String...) -> FakeChangeHistory {
     #expect(shown == [a: .cannotCheckOpenFiles, b: .cannotCheckOpenFiles])
 }
 
-@Test func previewBudgetExhaustedIsUnverified() async throws {
+@Test func previewBudgetExhaustedIsTooLargeToVerify() async throws {
     let fx = try Fixture(); defer { fx.cleanup() }
     try fx.file("a/f", bytes: 100)
     let store = try await scanned(fx, history: FakeChangeHistory(answer: .untrusted))
     let a = try await node(store, fx, "a")
-    #expect(await preview(store, [a], contentBudget: .zero) == [a: .containsUnverified])
+    #expect(await preview(store, [a], contentBudget: .zero) == [a: .tooLargeToVerify])
 }

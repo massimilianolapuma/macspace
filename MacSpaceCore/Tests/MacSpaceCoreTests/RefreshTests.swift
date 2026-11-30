@@ -367,3 +367,257 @@ private func trash(_ store: ScanStore, _ ids: Set<NodeID>, into bin: Fixture) as
     // The root's saved listing names `a` with inode 0: the root is read from disk, `a` with it.
     #expect(read == ["", "a"])
 }
+
+@Test func savedRootWithAnUnknownInodeIsReadFromDisk() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/f", bytes: 100)
+    var saved = await save(try await scannedStore(fx), fx)
+    saved.tree.inodes[0] = 0
+    saved = try SavedScan(decoding: saved.encoded())
+    // The root could not be read when the refresh started either: 0 against 0 vouches for nothing.
+    let read = Mutex<[String]>([])
+    let reader = saved.listingReader(changed: []) { request throws(DirectoryReadError) in
+        read.withLock { $0.append(request.path) }
+        return try DirectoryReader.read(path: request.path)
+    }
+    let listing = try reader(DirectoryRequest(path: fx.root.path, device: saved.rootDevice, inode: 0))
+    #expect(read.withLock { $0 } == [fx.root.path])
+    #expect(!listing.isFromSnapshot)
+}
+
+// MARK: - Checking snapshot listings on disk, once (#61)
+
+/// What a `ContentDisk` stand-in read.
+private final class DiskLog: Sendable {
+    let paths = Mutex<[String]>([])
+    var count: Int { paths.withLock { $0.count } }
+}
+
+/// The file system for step 8, logging each listing into `log`, each read taking `delay`
+/// milliseconds; `listing` and `stat` may rewrite what the disk says (a dataless folder or a
+/// mount point cannot be made in a fixture).
+private func disk(_ log: DiskLog, delay: UInt32 = 0,
+                  listing edit: @escaping @Sendable (String, DirectoryListing) -> DirectoryListing = { $1 },
+                  stat statEdit: @escaping @Sendable (String, DirectoryEntry) -> DirectoryEntry = { $1 })
+    -> ContentDisk {
+    ContentDisk(read: { path throws(DirectoryReadError) in
+        log.paths.withLock { $0.append(path) }
+        if delay > 0 { usleep(delay * 1000) }
+        return edit(path, try DirectoryReader.read(path: path))
+    }, stat: { path throws(DirectoryReadError) in statEdit(path, try DirectoryReader.stat(path: path)) })
+}
+
+/// `entry` with its dataless and mount-point flags as given.
+private func with(_ entry: DirectoryEntry, dataless: Bool = false, mountPoint: Bool = false) -> DirectoryEntry {
+    DirectoryEntry(name: entry.name, kind: entry.kind, allocatedSize: entry.allocatedSize, device: entry.device,
+                   inode: entry.inode, linkCount: entry.linkCount, isMountPoint: mountPoint, isDataless: dataless,
+                   modificationTime: entry.modificationTime, accessTime: entry.accessTime)
+}
+
+/// `listing` with the entry named `name` rewritten by `change`.
+private func rewriting(_ name: String, in listing: DirectoryListing,
+                       _ change: (DirectoryEntry) -> DirectoryEntry) -> DirectoryListing {
+    var listing = listing
+    listing.entries = listing.entries.map { $0.name == name ? change($0) : $0 }
+    return listing
+}
+
+private func preview(_ store: ScanStore, _ ids: Set<NodeID>, budget: Duration = .seconds(10)) async
+    -> [NodeID: TrashSkip] {
+    await store.trashPreview(ids, packages: FakePackageProbe(packages: []), openFiles: { OpenFileSet(paths: []) },
+                             expectedVerdicts: nil, mountPoints: MountTable.current, contentBudget: budget)
+}
+
+/// A refreshed tree of `fx` (from its encoded snapshot, as a launch reads it), judged at home.
+private func refreshedFromFile(_ fx: Fixture, history: any ChangeHistory = FakeChangeHistory()) async throws
+    -> ScanStore {
+    let saved = try SavedScan(decoding: await save(try await scannedStore(fx), fx).encoded())
+    let (store, _) = try await refresh(fx, saved, changed: [], history: history)
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    return store
+}
+
+@Test func snapshotListingsAreCheckedOnDiskOnce() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/deeper/old.txt", bytes: 100)
+    try fx.file("a/other/x.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    let log = DiskLog()
+    await store.setContentDisk(disk(log))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    #expect(await preview(store, [a]) == [:])
+    #expect(log.count == 4)   // a, sub, deeper, other
+    // Their listings matched the tree: the next check (the move after the sheet) reads none again.
+    #expect(await preview(store, [a]) == [:])
+    #expect(log.count == 4)
+}
+
+@Test func aCheckedFolderStillCatchesWhatIsAddedLater() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let history = FakeChangeHistory(answer: .folders([fx.root.path + "/a/sub"]))
+    let store = try await refreshedFromFile(fx, history: history)
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    #expect(await preview(store, [a]) == [:])
+    try fx.file("a/sub/New.photoslibrary/x", bytes: 100)
+    let (outcome, moved) = await trash(store, [a], into: bin)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(moved.isEmpty)
+}
+
+@Test func tooBigToCheckAtOnceGetsFurtherEachTime() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    for i in 0..<12 { try fx.file("a/d\(i)/f", bytes: 10) }
+    let store = try await refreshedFromFile(fx)
+    await store.setContentDisk(disk(DiskLog(), delay: 40))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    // 13 listings of 40 ms each, 200 ms per try: never at once, but each try keeps what it checked.
+    #expect(await preview(store, [a], budget: .milliseconds(200)) == [a: .tooLargeToVerify])
+    var tries = 1
+    while await !preview(store, [a], budget: .milliseconds(200)).isEmpty, tries < 10 { tries += 1 }
+    #expect(tries < 10)
+}
+
+@Test func refreshFromATreeInMemoryTrustsWhatThisLaunchRead() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    // "Analizza" after a full scan: the saved form of a tree read from disk in this launch.
+    let saved = await save(try await scannedStore(fx), fx)
+    let (store, _) = try await refresh(fx, saved, changed: [])
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let log = DiskLog()
+    await store.setContentDisk(disk(log))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    #expect(await preview(store, [a]) == [:])
+    #expect(log.count == 0)
+}
+
+@Test func refreshFromATreeInMemoryKeepsTheSnapshotsDoubts() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    try fx.file("a/sub/X.photoslibrary/x", bytes: 100)
+    let honest = await save(try await scannedStore(fx), fx)
+    let saved = try await forged(honest, dropping: fx.root.path + "/a/sub/X.photoslibrary")
+    let (first, _) = try await refresh(fx, saved, changed: [])
+    // "Analizza" again on the refreshed tree: its saved form still carries the forged listings.
+    let again = await first.savedScan(target: .folder(path: fx.root.path), startedAt: UInt32(time(nil)),
+                                      hadFullDiskAccess: true)
+    let (store, _) = try await refresh(fx, again, changed: [])
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let (outcome, moved) = await trash(store, [a], into: bin)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(moved.isEmpty)
+}
+
+// MARK: - What the disk says about a snapshot-listed folder (#61, review)
+
+@Test func snapshotListedFolderNowDatalessIsUnverified() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let aPath = fx.root.path + "/a"
+    await store.setContentDisk(disk(DiskLog(), listing: { path, listing in
+        path == aPath ? rewriting("sub", in: listing) { with($0, dataless: true) } : listing
+    }))
+    #expect(await preview(store, [a]) == [a: .containsUnverified])
+}
+
+@Test func snapshotListedFolderNowAMountPointIsUnverified() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let aPath = fx.root.path + "/a"
+    await store.setContentDisk(disk(DiskLog(), listing: { path, listing in
+        path == aPath ? rewriting("sub", in: listing) { with($0, mountPoint: true) } : listing
+    }))
+    #expect(await preview(store, [a]) == [a: .containsUnverified])
+}
+
+@Test func snapshotListedFolderNowAFileIsUnverified() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    try FileManager.default.removeItem(atPath: fx.root.path + "/a/sub")
+    try fx.file("a/sub", bytes: 10)
+    #expect(await preview(store, [a]) == [a: .containsUnverified])
+}
+
+@Test func snapshotListedFolderNowUnreadableIsUnverified() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    chmod(fx.root.path + "/a/sub", 0o000)
+    #expect(await preview(store, [a]) == [a: .containsUnverified])
+}
+
+@Test func itemListedFromTheSnapshotNowDatalessIsUnverified() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    let store = try await refreshedFromFile(fx)
+    // The item's own flags came from its parent's saved listing: the disk has the last word.
+    let sub = try #require(await store.node(atPath: fx.root.path + "/a/sub"))
+    let subPath = fx.root.path + "/a/sub"
+    await store.setContentDisk(disk(DiskLog(), stat: { path, entry in path == subPath ? with(entry, dataless: true) : entry }))
+    #expect(await preview(store, [sub]) == [sub: .containsUnverified])
+}
+
+// MARK: - A forged last use (#61, review)
+
+/// Sets `path`'s access and modification times to `seconds`.
+private func age(_ path: String, to seconds: Int) throws {
+    var times = [timeval(tv_sec: seconds, tv_usec: 0), timeval(tv_sec: seconds, tv_usec: 0)]
+    guard utimes(path, &times) == 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+}
+
+private func trashLeftover(_ store: ScanStore, _ id: NodeID, confirmed: SafetyVerdict, into bin: Fixture) async
+    -> (TrashOutcome, [String]) {
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash([id], actions: actions, packages: FakePackageProbe(packages: []),
+                                    openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: [id: confirmed],
+                                    mountPoints: MountTable.current)
+    return (outcome, actions.moved)
+}
+
+@Test func forgedLastUseCannotMakeALeftoverSafe() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let rel = "Library/Containers/com.gone.app"
+    try fx.file(rel + "/Data/state.db", bytes: 100)   // used just now
+    var saved = await save(try await scannedStore(fx), fx)
+    let restored = ScanStore(saved: saved, history: FakeChangeHistory())
+    let file = try #require(await restored.node(atPath: fx.root.path + "/" + rel + "/Data/state.db"))
+    saved.tree.lastUsed[Int(file)] = 1_000_000_000   // 2001
+    saved = try SavedScan(decoding: saved.encoded())
+    let (store, _) = try await refresh(fx, saved, changed: [])
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let item = try #require(await store.node(atPath: fx.root.path + "/" + rel))
+    let shown = try #require(await store.verdict(item))
+    #expect(shown.reason == .leftover)   // what the forged times say
+    let (outcome, moved) = await trashLeftover(store, item, confirmed: shown, into: bin)
+    #expect(outcome.skipped.map(\.reason) == [.verdictChanged])
+    #expect(moved.isEmpty)
+    // From then on the verdict shown is the disk's.
+    #expect(await store.verdict(item)?.reason == .recentLeftover)
+}
+
+@Test func anOldLeftoverStillMovesAfterARefresh() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let rel = "Library/Containers/com.gone.app"
+    try fx.file(rel + "/Data/state.db", bytes: 100)
+    try age(fx.root.path + "/" + rel + "/Data/state.db", to: 1_000_000_000)
+    let store = try await refreshedFromFile(fx)
+    let item = try #require(await store.node(atPath: fx.root.path + "/" + rel))
+    let shown = try #require(await store.verdict(item))
+    #expect(shown.reason == .leftover)
+    let (outcome, moved) = await trashLeftover(store, item, confirmed: shown, into: bin)
+    #expect(outcome.skipped.isEmpty)
+    #expect(moved == [fx.root.path + "/" + rel])
+}

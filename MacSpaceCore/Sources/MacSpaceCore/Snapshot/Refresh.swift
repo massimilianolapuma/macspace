@@ -82,9 +82,10 @@ extension SavedScan {
     ///     folder moved away, changed and moved back keeps its path and inode (#34).
     /// Everything else is read by `disk`. A saved listing gives each entry as the scan read it:
     /// a hard-link duplicate with its counted link's size, links with `linkCount` 2, a file's last
-    /// use as its modification time. It is marked `isFromSnapshot`: the scan records the folder
-    /// (`ScanStore.savedListings`) and `trash` reads it from disk, since anyone running as the user
-    /// can rewrite the snapshot (#61).
+    /// use as its modification time. It is marked `isFromSnapshot` unless the store this scan was
+    /// saved from had read that folder from disk itself (`snapshotListings`; a scan read from a
+    /// file trusts none): the new store records it (`ScanStore.snapshotListings`) and `trash` reads
+    /// it from disk, since anyone running as the user can rewrite the snapshot (#61).
     ///
     /// Folders are found by path: the reader remembers, for every subfolder of a listing it gave,
     /// which saved node it is (nil: not in the snapshot), and forgets it once that folder is asked
@@ -124,9 +125,12 @@ private final class SavedListings: Sendable {
     /// The bytes each multiply-linked node's file carries (its counted link's size).
     let linkedSize: [NodeID: UInt64]
     let unverified: Set<NodeID>
+    /// The saved folders whose listing is a snapshot's word (nil: all of them).
+    let untrusted: FolderSet?
 
     init(_ saved: SavedScan) {
         tree = saved.tree
+        untrusted = saved.snapshotListings
         var sizes: [NodeID: UInt64] = [:]
         for link in saved.hardLinks {
             let bytes = link.counted.map { saved.tree.sizes[Int($0)] } ?? 0
@@ -175,7 +179,8 @@ private final class SavedListings: Sendable {
         }
         // The disk's order, as near as the tree keeps it: oldest first.
         entries.reverse()
-        return (DirectoryListing(entries: entries, isComplete: true, isFromSnapshot: true), directories)
+        let fromSnapshot = untrusted?.contains(Int(tree.dirSlots[Int(node)])) ?? true
+        return (DirectoryListing(entries: entries, isComplete: true, isFromSnapshot: fromSnapshot), directories)
     }
 
     /// Remembers the saved subfolders of a saved listing.

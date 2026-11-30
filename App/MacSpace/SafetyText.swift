@@ -107,6 +107,7 @@ extension TrashSkip {
         case .refused: String(localized: "Rifiutato per sicurezza")
         case .cannotCheckOpenFiles: String(localized: "Impossibile verificare i file aperti")
         case .containsUnverified: String(localized: "Contiene elementi che MacSpace non ha potuto verificare")
+        case .tooLargeToVerify: String(localized: "Troppo grande da verificare ora: riprova, o esegui un'Analisi completa")
         case .scanInProgress: String(localized: "Analisi in corso: riprova al termine")
         case .changedSinceSearch: String(localized: "Cambiato dopo la ricerca")
         case .lastCopy: String(localized: "Ultima copia rimasta")

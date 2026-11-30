@@ -44,28 +44,44 @@ public actor ScanStore {
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
     /// out).
     var unverifiedDirectories: Set<NodeID> = []
-    /// Directories whose listing a refresh took from a saved scan (`SavedScan.listingReader`), not
-    /// from disk: what they hold is only what the snapshot file says, and any process of the user
-    /// can rewrite that file (#61). `trash` reads each of them, and everything below it, from disk
-    /// (step 8), so a forged listing never stands in for the disk where a Trash decision depends on it.
-    var savedListings: Set<NodeID> = []
+    /// Directories (by `FileTree.directorySlot`) whose listing a refresh took from a saved scan
+    /// (`SavedScan.listingReader`), not from disk: what they hold, names, kinds, inodes, flags and
+    /// times, is only what the snapshot file says, and any process of the user can rewrite that
+    /// file (#61). Kept as they were listed, for the times (`anchorLastUsed`, step 3 of `trash`) and
+    /// for the saved form of this store (`savedScan`).
+    var snapshotListings = FolderSet()
+    /// The `snapshotListings` whose listing step 8 of `trash` has not yet found on disk as the tree
+    /// has it (`snapshotBlocker`): each is read from disk before anything at or above it may go;
+    /// one that matched leaves the set, and the change history covers it from then on.
+    var unverifiedListings = FolderSet()
+    /// The last use of `L/<location>/<name>` folders whose times came from a snapshot, as read on
+    /// disk by step 3 of `trash` (`verifiedLeftover`): `anchorLastUsed` gives it in place of the tree's.
+    var anchorTimes: [NodeID: UInt32] = [:]
     /// One folder's children in `children(of:)` order, for `childPage` (#55): sorted once per folder
     /// state, so the list's later pages cost no new sort.
     var childOrder: ChildOrderCache?
+    /// How step 8 of `trash` reads the disk (`ContentDisk.system`; tests stand in for it).
+    var contentDisk = ContentDisk.system
     /// Bumped whenever cached verdicts are dropped: with `tree.revision`, a `ChildPage`'s revision.
     var verdictEpoch = 0
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
     /// by hand call it themselves): records the devices the scan was confined to, the
     /// directories whose contents it did not fully list (added to those `insert` did not descend)
-    /// and those it listed from a saved scan (`savedListings`), and allows `trash`.
+    /// and those it listed from a saved scan (`snapshotListings`), and allows `trash`.
     public func markScanFinished(allowedDevices: Set<Int32> = [], unverifiedDirectories: [NodeID] = [],
                                  savedListings: [NodeID] = []) {
         scanFinished = true
         scanDevices = allowedDevices
         self.unverifiedDirectories.formUnion(unverifiedDirectories)
-        self.savedListings.formUnion(savedListings)
+        for id in savedListings {
+            snapshotListings.insert(tree.directorySlot(id))
+            unverifiedListings.insert(tree.directorySlot(id))
+        }
     }
+
+    /// Whether the directory `id`'s listing came from a saved scan (`snapshotListings`).
+    func isSnapshotListed(_ id: NodeID) -> Bool { snapshotListings.contains(tree.directorySlot(id)) }
 
     /// Called by `Scanner.scan(into:)` before it reads anything: records the scan root's inode
     /// (0 when it could not be read), so `trash` can tell the root folder from one put in its place,
@@ -76,6 +92,9 @@ public actor ScanStore {
         tree.setDevice(rootDevice, forDirectory: FileTree.root)
         changeBaseline = baseline
     }
+
+    /// Puts `disk` in place of the file system for step 8 of `trash` (tests).
+    func setContentDisk(_ disk: ContentDisk) { contentDisk = disk }
 
     /// How many installer files the scan has found.
     func installerCount() -> Int { installerIDs.count }
@@ -115,6 +134,9 @@ public actor ScanStore {
         installerIDs = saved.installerIDs
         unverifiedDirectories = Set(saved.unverifiedDirectories)
         scanDevices = Set(saved.scanDevices)
+        // Read from a file, every listing is the file's word; from a store in memory, its own.
+        snapshotListings = saved.snapshotListings ?? FolderSet(all: tree.directoryCount)
+        unverifiedListings = snapshotListings
     }
 
     /// What `insert` added.
