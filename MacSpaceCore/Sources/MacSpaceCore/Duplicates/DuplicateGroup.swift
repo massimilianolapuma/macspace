@@ -32,23 +32,28 @@ public struct DuplicateCopy: Sendable, Equatable, Identifiable {
 /// Files with the same data (equal length and SHA-256), the "original" first (#42).
 public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public let length: UInt64
-    /// The original, then the other copies in path order.
+    /// The original, then the other copies in path order, foreign ones last.
     public let copies: [DuplicateCopy]
     private let home: String
 
     /// Picks the original by the owner's rule B: a copy outside `<home>/Downloads` and
     /// `<home>/Desktop`, then the oldest creation date, then the shortest path, then path order.
+    /// A foreign copy (`FileAttributes.isForeign`, #62) comes after every other: its place and
+    /// creation date are another user's to choose, so it is the original only when all are foreign.
     public init(length: UInt64, copies: [DuplicateCopy], home: String) {
         precondition(!copies.isEmpty, "DuplicateGroup: no copies")
         self.length = length
         self.home = home
         let base = home.hasSuffix("/") ? String(home.dropLast()) : home
         let easy = [base + "/Downloads/", base + "/Desktop/"]
-        func rank(_ copy: DuplicateCopy) -> (Int, Int64, Int, String) {
-            (easy.contains { copy.path.hasPrefix($0) } ? 1 : 0, copy.record.created, copy.path.utf8.count, copy.path)
+        func rank(_ copy: DuplicateCopy) -> (Int, Int, Int64, Int, String) {
+            (copy.record.isForeign ? 1 : 0, easy.contains { copy.path.hasPrefix($0) } ? 1 : 0, copy.record.created,
+             copy.path.utf8.count, copy.path)
         }
         let original = copies.min { rank($0) < rank($1) }!
-        self.copies = [original] + copies.filter { $0.node != original.node }.sorted { $0.path < $1.path }
+        let others = copies.filter { $0.node != original.node }
+        self.copies = [original] + others.filter { !$0.record.isForeign }.sorted { $0.path < $1.path }
+            + others.filter(\.record.isForeign).sorted { $0.path < $1.path }
     }
 
     public var original: DuplicateCopy { copies[0] }

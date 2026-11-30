@@ -15,9 +15,13 @@ public struct FileAttributes: Sendable, Equatable {
     public var cloneID: UInt64
     /// A resource fork, Finder tags or a Finder comment: what a hash of the data fork does not see.
     public var hasMetadata: Bool
+    /// Another user could remove or replace it (#62): it is not the current user's (`st_uid` against
+    /// `geteuid()`), or its folder can be written by its group or anyone without the sticky bit.
+    /// Such a copy is never the original, and never the copy the Trash guard counts on to stay.
+    public var isForeign: Bool
 
     public init(inode: UInt64, length: UInt64, modifiedSeconds: Int64, modifiedNanoseconds: Int64,
-                created: Int64, cloneID: UInt64, hasMetadata: Bool) {
+                created: Int64, cloneID: UInt64, hasMetadata: Bool, isForeign: Bool = false) {
         self.inode = inode
         self.length = length
         self.modifiedSeconds = modifiedSeconds
@@ -25,6 +29,7 @@ public struct FileAttributes: Sendable, Equatable {
         self.created = created
         self.cloneID = cloneID
         self.hasMetadata = hasMetadata
+        self.isForeign = isForeign
     }
 
     /// Same file, same data length, same modification time: what "unchanged since the search" means.
@@ -111,9 +116,29 @@ public struct SystemFileContentReader: FileContentReader {
         }
         let hasMetadata = resourceLength > 0 || Self.hasAttribute(path, "com.apple.metadata:_kMDItemUserTags")
             || Self.hasAttribute(path, "com.apple.metadata:kMDItemFinderComment")
+        guard let isForeign = Self.isForeign(path, inode: inode) else { return nil }
         return FileAttributes(inode: inode, length: UInt64(clamping: dataLength),
                               modifiedSeconds: Int64(modified.tv_sec), modifiedNanoseconds: Int64(modified.tv_nsec),
-                              created: Int64(created.tv_sec), cloneID: cloneID, hasMetadata: hasMetadata)
+                              created: Int64(created.tv_sec), cloneID: cloneID, hasMetadata: hasMetadata,
+                              isForeign: isForeign)
+    }
+
+    /// Whether a file of `owner` in a folder of `parentMode` is foreign to `user` (#62): someone
+    /// else's, or in a folder its group or anyone may write, where they can remove or replace it,
+    /// unless the sticky bit stops them.
+    static func isForeign(owner: uid_t, user: uid_t, parentMode: mode_t) -> Bool {
+        owner != user || (parentMode & (S_IWGRP | S_IWOTH) != 0 && parentMode & S_ISVTX == 0)
+    }
+
+    /// `isForeign` for the file at `path` with inode `inode`, read now for the current user; nil
+    /// when the file is no longer that inode. A folder that cannot be examined counts as open.
+    private static func isForeign(_ path: String, inode: UInt64) -> Bool? {
+        var file = stat()
+        guard lstat(path, &file) == 0, UInt64(file.st_ino) == inode else { return nil }
+        var folder = stat()
+        let parent = path.lastIndex(of: "/").map { $0 == path.startIndex ? "/" : String(path[..<$0]) } ?? "."
+        guard lstat(parent, &folder) == 0, folder.st_mode & S_IFMT == S_IFDIR else { return true }
+        return isForeign(owner: file.st_uid, user: geteuid(), parentMode: folder.st_mode)
     }
 
     private static func hasAttribute(_ path: String, _ name: String) -> Bool {
