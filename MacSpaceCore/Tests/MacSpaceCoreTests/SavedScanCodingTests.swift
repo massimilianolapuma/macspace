@@ -77,6 +77,38 @@ private func saved(_ fx: Fixture) async throws -> SavedScan {
     #expect(error(link.encoded()) == .damaged)
 }
 
+/// `saved` with node `id`'s name replaced by `bytes` (the name arena and its ends shifted to fit).
+private func renamed(_ saved: SavedScan, node id: Int, to bytes: [UInt8]) -> SavedScan {
+    var copy = saved
+    let start = id == 0 ? 0 : Int(copy.tree.nameEnds[id - 1])
+    let end = Int(copy.tree.nameEnds[id])
+    copy.tree.nameBytes.replaceSubrange(start..<end, with: bytes)
+    let shift = Int64(bytes.count) - Int64(end - start)
+    for i in id..<copy.tree.nameEnds.count {
+        copy.tree.nameEnds[i] = UInt32(Int64(copy.tree.nameEnds[i]) + shift)
+    }
+    return copy
+}
+
+/// A name a forged snapshot could use to reach outside its folder, or to stand for no entry at
+/// all, makes the snapshot damaged (#61): the scan never records one.
+@Test func decodingRejectsImpossibleNames() async throws {
+    let fx = try richFixture(); defer { fx.cleanup() }
+    let original = try await saved(fx)
+    func error(_ saved: SavedScan) -> SavedScanError? {
+        do { _ = try SavedScan(decoding: saved.encoded()); return nil } catch { return error }
+    }
+    #expect(error(renamed(original, node: 1, to: Array("plain name".utf8))) == nil)
+    let last = original.tree.count - 1
+    for id in [1, last] {
+        for bad in ["", ".", "..", "a/b", "/", "../x", "a\u{0}b"] {
+            #expect(error(renamed(original, node: id, to: Array(bad.utf8))) == .damaged, "node \(id): \(bad.debugDescription)")
+        }
+    }
+    // The root's name is a display name, never part of a path (the root path is kept apart).
+    #expect(error(renamed(original, node: 0, to: Array("Macintosh HD/x".utf8))) == nil)
+}
+
 /// Saving streams the format to the file, with no copy of it in memory: the file holds exactly
 /// `encoded()`'s bytes, and decodes back.
 @Test func writingStreamsTheSameBytes() async throws {

@@ -19,7 +19,12 @@ public enum SavedScanError: Error, Equatable {
 /// The header holds the target, the scan start, Full Disk Access and the baseline; the tree, each
 /// of `FileTree.Storage`'s arrays as a count (UInt64) and its raw bytes; strings as a byte count
 /// and UTF-8. Decoding checks the magic, the version and the checksum, then that the arrays fit
-/// together (`FileTree.Storage.isConsistent`), so a tree built from them can never trap or loop.
+/// together (`FileTree.Storage.isConsistent`), so a tree built from them can never trap or loop,
+/// and that every name is one a directory entry can have (`hasEntryNames`).
+///
+/// The checksum only catches damage: anyone running as the user can rewrite the file and its
+/// checksum. A snapshot is shown as it is, but a refresh marks the listings it takes from one
+/// (`DirectoryListing.isFromSnapshot`) and `trash` reads those folders from disk (#61).
 extension SavedScan {
     /// 2: firmlinked folders carry the inode of the folder they lead to (#46); version 1 recorded
     /// the system volume's placeholder, which made every move below `/Users` look changed.
@@ -184,7 +189,7 @@ extension SavedScan {
             sizes: sizes, kinds: kinds, flags: ContiguousArray(flagBytes.map { NodeFlags(rawValue: $0) }),
             nameBytes: nameBytes, nameEnds: nameEnds, categories: categories, lastUsed: lastUsed, dirSlots: dirSlots,
             categoryBytes: categoryBytes, inodes: inodes, dirDevices: dirDevices)
-        guard tree.isConsistent else { throw .damaged }
+        guard tree.isConsistent, tree.hasEntryNames else { throw .damaged }
 
         let nodes = tree.count
         func node(_ id: NodeID) -> Bool { id >= 0 && Int(id) < nodes }
@@ -249,6 +254,32 @@ extension FileTree.Storage {
             }
         }
         return Int(previousEnd) == nameBytes.count && slotSeen.allSatisfy { $0 }
+    }
+}
+
+extension FileTree.Storage {
+    /// Whether every node but the root has a name a directory entry can have: not empty, not `.`
+    /// or `..`, without `/` or NUL (#61). A tree built by a scan never holds another; one read
+    /// from a snapshot could otherwise name a path outside its folder, or a folder twice. The
+    /// root's name is a display name, never part of a path (`rootPath` is). Call only when
+    /// `isConsistent`: the name ends must tile the arena.
+    var hasEntryNames: Bool {
+        nameBytes.withUnsafeBufferPointer { bytes in
+            var start = Int(nameEnds[0])
+            for i in 1..<parents.count {
+                let end = Int(nameEnds[i])
+                defer { start = end }
+                let length = end - start
+                guard length > 0 else { return false }
+                var dots = 0
+                for byte in bytes[start..<end] {
+                    if byte == UInt8(ascii: "/") || byte == 0 { return false }
+                    if byte == UInt8(ascii: ".") { dots += 1 }
+                }
+                if length <= 2, dots == length { return false }
+            }
+            return true
+        }
     }
 }
 
