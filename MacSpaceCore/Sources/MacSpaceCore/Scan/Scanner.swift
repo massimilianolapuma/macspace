@@ -66,10 +66,14 @@ public struct Scanner: Sendable {
         max(1, ProcessInfo.processInfo.activeProcessorCount - 2)
     }
 
+    /// The reader of `init(rootPath:boundary:maxConcurrency:)`: each folder read is checked to be the
+    /// one its parent's listing named (`DirectoryReader.read(_:)`, #66).
+    public static let defaultReader: ListingReader = { request throws(DirectoryReadError) in
+        try DirectoryReader.read(request)
+    }
+
     public init(rootPath: String, boundary: ScanBoundary, maxConcurrency: Int = Scanner.defaultConcurrency) {
-        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency) { path throws(DirectoryReadError) in
-            try DirectoryReader.read(path: path)
-        }
+        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency, listing: Scanner.defaultReader)
     }
 
     /// With `reader` in place of `DirectoryReader.read`, so tests can return incomplete listings.
@@ -152,8 +156,9 @@ public struct Scanner: Sendable {
                     unverified.append(id)
                 case .unreadable:
                     unreadable += 1
-                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete):
+                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete, skipped):
                     if partial { unverified.append(id) }
+                    unreadable += skipped
                     if incomplete { partlyRead += 1 }
                     pending.append(contentsOf: children)
                     files += fileCount
@@ -182,9 +187,10 @@ public struct Scanner: Sendable {
         /// cancellation, so the directory's contents are not all known (`unverifiedDirectories`).
         /// `incomplete`: the file system left an entry out (not cancellation), or the tree had no room
         /// for the entries (`ScanStore.Inserted.isComplete`), counted in `partlyRead`.
+        /// `unreadable`: subfolders added unreadable without a read (`ScanStore.Inserted.unreadable`).
         case read(id: NodeID, children: [(id: NodeID, request: DirectoryRequest)], files: Int, directories: Int,
                   bytes: UInt64,
-                  partial: Bool, incomplete: Bool)
+                  partial: Bool, incomplete: Bool, unreadable: Int)
         case unreadable
         case skipped(NodeID)
     }
@@ -214,7 +220,8 @@ public struct Scanner: Sendable {
         let inserted = await store.insert(entries, under: id, parentPath: path, boundary: boundary)
         // Left out because the tree is full (#65): read in part, and none of it counted.
         guard inserted.isComplete else {
-            return .read(id: id, children: [], files: 0, directories: 0, bytes: 0, partial: true, incomplete: true)
+            return .read(id: id, children: [], files: 0, directories: 0, bytes: 0, partial: true, incomplete: true,
+                         unreadable: 0)
         }
         let incomplete = !listing.isComplete && !cancelled
         let partial = !listing.isComplete || cancelled
@@ -222,6 +229,6 @@ public struct Scanner: Sendable {
             (id: $0.id, request: DirectoryRequest(path: $0.path, device: $0.device, inode: $0.inode))
         }
         return .read(id: id, children: children, files: files, directories: directories,
-                     bytes: inserted.bytes, partial: partial, incomplete: incomplete)
+                     bytes: inserted.bytes, partial: partial, incomplete: incomplete, unreadable: inserted.unreadable)
     }
 }

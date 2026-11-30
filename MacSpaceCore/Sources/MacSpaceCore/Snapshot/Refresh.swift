@@ -78,7 +78,8 @@ extension SavedScan {
     ///   - was neither unreadable nor unverified (partial, never listed) there;
     ///   - is not a directory moved since the snapshot (its inode in `moved`), nor below one: a
     ///     folder moved away, changed and moved back keeps its path and inode (#34).
-    /// Everything else is read by `disk`. A saved listing gives each entry as the scan read it:
+    /// Everything else is read by `disk`, by default checked to be the folder the request names
+    /// (`DirectoryReader.read(_:)`, #66). A saved listing gives each entry as the scan read it:
     /// a hard-link duplicate with its counted link's size, links with `linkCount` 2, a file's last
     /// use as its modification time.
     ///
@@ -86,9 +87,7 @@ extension SavedScan {
     /// which saved node it is (nil: not in the snapshot), and forgets it once that folder is asked
     /// for, so it holds only the folders still waiting to be read.
     public func listingReader(changed: Set<String>, moved: Set<UInt64> = [],
-                              disk: @escaping ListingReader = { request throws(DirectoryReadError) in
-                                  try DirectoryReader.read(path: request.path)
-                              }) -> ListingReader {
+                              disk: @escaping ListingReader = Scanner.defaultReader) -> ListingReader {
         let index = SavedListings(self)
         return { request throws(DirectoryReadError) in
             let waiting = index.take(request.path)

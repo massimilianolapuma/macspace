@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import Testing
 @testable import MacSpaceCore
 
@@ -58,4 +59,33 @@ import Testing
     for i in 0..<5 { try fx.file("d\(i)/a.bin", bytes: 100_000) }
     let freed = await Task { withUnsafeCurrentTask { $0?.cancel() }; return PrivateSize.freed(path: fx.root.path) }.value
     #expect(freed.bytes < 100_000 && freed.isPartial)
+}
+
+@Test func folderWithAnInexactNameIsNotMeasured() throws {   // #66
+    // Its path may lead to a sibling literally named with U+FFFD: that sibling is measured once, by its
+    // own entry, and the estimate says part of the item was not seen.
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("d/x\u{FFFD}/big.bin", bytes: 200_000)
+    let item = fx.root.path + "/d"
+    let sibling = try DirectoryReader.stat(path: item + "/x\u{FFFD}")
+    let asked = Mutex<[DirectoryRequest]>([])
+    let freed = PrivateSize.freed(path: item) { request throws(DirectoryReadError) in
+        asked.withLock { $0.append(request) }
+        var listing = try DirectoryReader.read(request, includePrivateSize: true)
+        if request.path == item {
+            listing.entries.append(DirectoryEntry(
+                name: "x\u{FFFD}", kind: .directory, allocatedSize: 0, device: sibling.device,
+                inode: sibling.inode &+ 1_000_000, linkCount: 1, isMountPoint: false, isDataless: false,
+                nameIsExact: false))
+        }
+        return listing
+    }
+    let alone = PrivateSize.freed(path: item)
+    #expect(freed.isPartial && !alone.isPartial)
+    #expect(freed.bytes == alone.bytes)
+    // Each folder is read with the identity its parent's listing (or `stat`, for the item) gave.
+    let requests = asked.withLock { $0 }
+    #expect(requests.count == 2)
+    #expect(requests.allSatisfy { $0.inode != 0 })
+    #expect(requests.contains(DirectoryRequest(path: item + "/x\u{FFFD}", device: sibling.device, inode: sibling.inode)))
 }
