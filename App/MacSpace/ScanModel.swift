@@ -120,6 +120,13 @@ final class ScanModel {
         return disk
     }
 
+    // Quick Look (`ScanModel+Preview.swift`, #52).
+
+    /// The file the Quick Look panel shows; nil closes it. Set after `previewItems`.
+    var previewShown: URL?
+    /// The files the panel's arrows move between.
+    var previewItems: [URL] = []
+
     // Selection and suggestions (`ScanModel+Selection.swift`).
 
     /// Items picked for the Trash, as `ScanStore.resolveSelection` keeps them: top-most, never the

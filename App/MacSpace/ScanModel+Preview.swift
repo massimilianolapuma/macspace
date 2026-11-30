@@ -1,0 +1,52 @@
+import AppKit
+import MacSpaceCore
+
+/// "Anteprima" (#52): the standard Quick Look panel, driven by `previewShown` and `previewItems`
+/// (`ContentView`'s `quickLookPreview`). The rules are `PreviewRules`; this side looks up paths
+/// and checks the disk.
+extension ScanModel {
+    /// Previews the previewable items among `ids` (no folders, packages or cloud-only files),
+    /// showing `clicked`, or the first when nil. Beeps when nothing can be shown.
+    func preview(_ ids: [NodeID], clicked: NodeID?) {
+        guard let store, !ids.isEmpty else { return }
+        Task {
+            var paths: [String] = []
+            var clickedPath: String?
+            for id in ids {
+                guard let row = await store.row(id),
+                      PreviewRules.availability(kind: row.kind, flags: row.flags) == .available,
+                      let path = await store.path(of: id) else { continue }
+                paths.append(path)
+                if id == clicked { clickedPath = path }
+            }
+            guard store === self.store else { return }
+            // The clicked item itself cannot be previewed: show nothing rather than another item.
+            if clicked != nil, clickedPath == nil { return NSSound.beep() }
+            await open(paths: paths, clicked: clickedPath)
+        }
+    }
+
+    /// Previews `paths`, already known previewable (suggestion, duplicate and Trash rows), showing
+    /// `clicked`.
+    func preview(paths: [String], clicked: String) {
+        Task { await open(paths: paths, clicked: clicked) }
+    }
+
+    /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
+    func previewSelection() {
+        preview(selection.sorted(), clicked: nil)
+    }
+
+    /// Opens the panel on the files of `paths` still on disk, or beeps when the clicked one is gone
+    /// or none is left.
+    private func open(paths: [String], clicked: String?) async {
+        guard let items = await Self.onDisk(paths, clicked: clicked) else { return NSSound.beep() }
+        previewItems = items.items.map { URL(filePath: $0) }
+        previewShown = URL(filePath: items.shown)
+    }
+
+    @concurrent nonisolated private static func onDisk(_ paths: [String],
+                                                       clicked: String?) async -> (shown: String, items: [String])? {
+        PreviewRules.panelItems(clicked: clicked, candidates: paths) { FileManager.default.fileExists(atPath: $0) }
+    }
+}

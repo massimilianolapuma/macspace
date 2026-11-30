@@ -46,10 +46,11 @@ struct GoUpAction: Equatable {
 
 /// "Archivio › Analisi completa": the key window's target scanned again in full, its snapshot
 /// (if one is shown) staying on screen until the scan ends. Then "Mostra nel Finder" (⌘⇧R, #47):
-/// the key window's selection, or the folder it shows.
+/// the key window's selection, or the folder it shows; and "Anteprima" (⌘Y, #52) on the selection.
 struct ScanCommands: Commands {
     @FocusedValue(\.fullScan) private var fullScan
     @FocusedValue(\.revealInFinder) private var reveal
+    @FocusedValue(\.preview) private var preview
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
@@ -59,12 +60,25 @@ struct ScanCommands: Commands {
             Button("Mostra nel Finder") { reveal?() }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(reveal == nil)
+            Button("Anteprima") { preview?() }
+                .keyboardShortcut("y", modifiers: .command)
+                .disabled(preview == nil)
         }
     }
 }
 
 /// Showing one window's selection, or the folder it shows, in the Finder; published by the key
 /// window while a scan is shown and no sheet is up (see `GoUpAction`).
+/// "Anteprima" (⌘Y, #52) on the key window's selection; published while it has a selection and no
+/// sheet is up.
+struct PreviewAction: Equatable {
+    let model: ScanModel
+
+    @MainActor func callAsFunction() { model.previewSelection() }
+
+    static func == (lhs: PreviewAction, rhs: PreviewAction) -> Bool { lhs.model === rhs.model }
+}
+
 struct RevealAction: Equatable {
     let model: ScanModel
 
@@ -97,4 +111,6 @@ extension FocusedValues {
     @Entry var fullScan: FullScanAction?
     /// The key window's "Mostra nel Finder"; nil while it has no scan or a sheet is up.
     @Entry var revealInFinder: RevealAction?
+    /// The key window's "Anteprima"; nil without a selection or while a sheet is up.
+    @Entry var preview: PreviewAction?
 }
