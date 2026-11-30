@@ -778,6 +778,12 @@
     "Spostamento nel Cestino…" : {
 
     },
+    "Spostamento non verificato: controlla il Cestino" : {
+
+    },
+    "Spostamento non verificato: controlla «%@» nel Cestino" : {
+
+    },
     "Spostare %lld elementi nel Cestino?" : {
       "localizations" : {
         "it" : {

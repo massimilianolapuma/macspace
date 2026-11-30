@@ -120,18 +120,43 @@ public enum DirectoryReader {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw DirectoryReadError(errno: errno) }
         defer { close(fd) }
-        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
-        defer { buffer.deallocate() }
         if let expected {
-            let opened = try identity(descriptor: fd, buffer: buffer, size: bulkBufferSize)
+            // Scratch for one identity record (length, returned set, device, inode).
+            let size = 256
+            let scratch = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 8)
+            defer { scratch.deallocate() }
+            let opened = try identity(descriptor: fd, buffer: scratch, size: size)
             guard opened.device == expected.device else { throw .replaced }
             if persistentIDs(expected.device, fd) {
                 guard opened.inode == expected.inode else { throw .replaced }
             }
         }
+        var listing = try read(descriptor: fd, includePrivateSize: includePrivateSize, cap: cap)
+        // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
+        // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
+        // when it cannot be examined (or its name is not exact, so its path may lead elsewhere): a
+        // mismatch then refuses (never allows) a move, and reading it by that identity fails.
+        let base = path.hasSuffix("/") ? path : path + "/"
+        for index in listing.entries.indices
+        where listing.entries[index].isFirmlink && listing.entries[index].nameIsExact {
+            if let real = try? stat(path: base + listing.entries[index].name),
+               real.kind == listing.entries[index].kind {
+                listing.entries[index].resolveFirmlink(to: real)
+            }
+        }
+        return listing
+    }
 
+    /// The entries of the directory open for reading as `fd`, as `read(path:)` lists them, without
+    /// resolving firmlinks (which needs the directory's path).
+    /// At most `cap` held, as `read(path:includePrivateSize:)`.
+    static func read(
+        descriptor fd: Int32, includePrivateSize: Bool = false, cap: Cap = .standard
+    ) throws(DirectoryReadError) -> DirectoryListing {
         var request = attributeRequest(includeError: true, includePrivateSize: includePrivateSize)
         let options = includePrivateSize ? UInt64(FSOPT_ATTR_CMN_EXTENDED) : 0
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
+        defer { buffer.deallocate() }
 
         var listing = DirectoryListing(entries: [], isComplete: true)
         var nameBytes = 0
@@ -157,18 +182,6 @@ public enum DirectoryReader {
                 }
                 listing.entries.append(entry)
                 nameBytes += bytes
-            }
-        }
-        // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
-        // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
-        // when it cannot be examined (or its name is not exact, so its path may lead elsewhere): a
-        // mismatch then refuses (never allows) a move, and reading it by that identity fails.
-        let base = path.hasSuffix("/") ? path : path + "/"
-        for index in listing.entries.indices
-        where listing.entries[index].isFirmlink && listing.entries[index].nameIsExact {
-            if let real = try? stat(path: base + listing.entries[index].name),
-               real.kind == listing.entries[index].kind {
-                listing.entries[index].resolveFirmlink(to: real)
             }
         }
         return listing
@@ -209,15 +222,41 @@ public enum DirectoryReader {
     public static func stat(
         path: String, includePrivateSize: Bool = false
     ) throws(DirectoryReadError) -> DirectoryEntry {
-        var request = attributeRequest(includeError: false, includePrivateSize: includePrivateSize)
         let options = UInt32(FSOPT_NOFOLLOW) | (includePrivateSize ? UInt32(FSOPT_ATTR_CMN_EXTENDED) : 0)
+        return try describe(includePrivateSize: includePrivateSize) { request, buffer, size in
+            getattrlist(path, request, buffer, size, options)
+        }
+    }
+
+    /// Describes the object named `name` in the directory open as `directory` (`getattrlistat`):
+    /// one lookup of one component, relative to that directory, and a symbolic link named `name`
+    /// is not followed. Otherwise as `stat(path:)`.
+    static func stat(name: String, in directory: Int32) throws(DirectoryReadError) -> DirectoryEntry {
+        try describe(includePrivateSize: false) { request, buffer, size in
+            getattrlistat(directory, name, request, buffer, size, UInt(FSOPT_NOFOLLOW))
+        }
+    }
+
+    /// Describes the object open as `descriptor` (`fgetattrlist`): the one opened, whatever its
+    /// path names now. Otherwise as `stat(path:)`.
+    static func stat(descriptor: Int32) throws(DirectoryReadError) -> DirectoryEntry {
+        try describe(includePrivateSize: false) { request, buffer, size in
+            fgetattrlist(descriptor, request, buffer, size, 0)
+        }
+    }
+
+    /// Runs one `getattrlist`-family `call` (request, buffer, buffer size → 0 or -1 with `errno`)
+    /// and parses its single record.
+    private static func describe(
+        includePrivateSize: Bool, _ call: (UnsafeMutableRawPointer, UnsafeMutableRawPointer, Int) -> Int32
+    ) throws(DirectoryReadError) -> DirectoryEntry {
+        var request = attributeRequest(includeError: false, includePrivateSize: includePrivateSize)
         // Room for the fixed attributes plus the longest possible name (255 UTF-16 units as UTF-8).
         let size = 4096
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 8)
         defer { buffer.deallocate() }
-        guard getattrlist(path, &request, buffer, size, options) == 0 else {
-            throw DirectoryReadError(errno: errno)
-        }
+        let result = withUnsafeMutablePointer(to: &request) { call(UnsafeMutableRawPointer($0), buffer, size) }
+        guard result == 0 else { throw DirectoryReadError(errno: errno) }
         let length = min(Int(buffer.loadUnaligned(as: UInt32.self)), size)
         guard let entry = parseRecord(UnsafeRawBufferPointer(start: buffer, count: length)) else {
             throw .other(EIO)

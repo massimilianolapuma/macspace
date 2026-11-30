@@ -49,12 +49,21 @@ public struct SystemDiskActions: DiskActions {
     /// Throws whatever `FileManager.trashItem(at:resultingItemURL:)` throws.
     public func moveToTrash(_ path: String) throws -> String? {
         var resulting: NSURL?
-        try FileManager.default.trashItem(at: URL(filePath: path), resultingItemURL: &resulting)
+        try FileManager.default.trashItem(at: URL(fileSystemPath: path), resultingItemURL: &resulting)
         return resulting?.path
     }
 
     /// Throws whatever `FileManager.evictUbiquitousItem(at:)` throws.
     public func evictLocalCopy(_ path: String) throws {
-        try FileManager.default.evictUbiquitousItem(at: URL(filePath: path))
+        try FileManager.default.evictUbiquitousItem(at: URL(fileSystemPath: path))
+    }
+}
+
+extension URL {
+    /// A file URL naming exactly the bytes of `path`, as the scan read them. `URL(filePath:)`
+    /// decomposes the name (NFC `é` → NFD) on its way to the file system, which on a volume that does
+    /// not normalize (NFS, FUSE) names another item, or none (#58).
+    public init(fileSystemPath path: String) {
+        self = path.withCString { URL(fileURLWithFileSystemRepresentation: $0, isDirectory: false, relativeTo: nil) }
     }
 }

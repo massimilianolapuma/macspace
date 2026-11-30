@@ -38,6 +38,12 @@ public enum TrashSkip: Sendable, Hashable {
     case lastCopy
     /// Checking or moving it failed; the message says why.
     case failed(String)
+    /// `moveToTrash` moved something, but not provably this item (#58): afterwards the item was
+    /// still in the folder it was checked in, or what the system put in the Trash is another object
+    /// (a folder above it swapped while the system prepared the move, or a network volume answering
+    /// differently). Whatever went is at `trashedPath` in the Trash (nil when the system named no
+    /// path), where the Finder can put it back. The scan's tree is left as it was.
+    case moveNotVerified(trashedPath: String?)
 }
 
 /// What `ScanStore.trash` did with each top-most selected item.

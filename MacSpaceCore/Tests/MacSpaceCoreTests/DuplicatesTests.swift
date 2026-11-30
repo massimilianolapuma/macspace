@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 import Testing
 @testable import MacSpaceCore
 
@@ -191,6 +192,38 @@ private func rewrite(_ path: String) throws {
                                     keeping: [group])
     #expect(outcome.moved.isEmpty)
     #expect(outcome.skipped.map(\.reason) == [.changedSinceSearch])
+}
+
+/// #58: the guard reads the copies (slow, and the item's folder can change meanwhile); the item's
+/// identity is checked after it, right before the move, so a folder swapped for a link during the
+/// guard does not send another file to the Trash.
+@Test func guardRunsBeforeTheLastIdentityCheck() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let decoy = try fx.file("Decoy/a.bin", bytes: 10_000)
+    let target = try #require(group.copies.first { $0.path.hasSuffix("/Downloads/a.bin") })
+    let swapped = Mutex(false)
+
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash([target.node], actions: actions, packages: noPackageProbe, openFiles: noneOpen,
+                                    expectedVerdicts: nil, mountPoints: MountTable.current, keeping: [group],
+                                    attributes: { path in
+                                        let now = SystemFileContentReader().attributes(path)
+                                        let first = swapped.withLock { done in
+                                            defer { done = true }
+                                            return !done
+                                        }
+                                        if first {
+                                            // `Downloads` now leads to `Decoy`, holding another `a.bin`.
+                                            rename(fx.root.path + "/Downloads", fx.root.path + "/Downloads-old")
+                                            try? fx.symlink("Downloads", to: fx.root.appendingPathComponent("Decoy"))
+                                        }
+                                        return now
+                                    })
+    #expect(swapped.withLock { $0 })
+    #expect(outcome.skipped.map(\.reason) == [.changed])
+    #expect(outcome.moved.isEmpty && actions.moved.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: decoy.path))
 }
 
 // MARK: - Foreign copies (#62)
