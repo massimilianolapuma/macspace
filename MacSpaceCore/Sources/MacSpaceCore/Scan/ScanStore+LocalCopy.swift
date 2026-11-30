@@ -48,16 +48,35 @@ extension ScanStore {
     /// holds it (`SafetyEnvironment.isUbiquitous`, asked now).
     public func localCopies(_ ids: Set<NodeID>) -> [LocalCopy] {
         topMost(ids).compactMap { id in
-            let flags = tree.flags(id)
-            guard !flags.contains(.removed), !flags.contains(.dataless), tree.size(id) > 0,
-                  tree.kind(id) == .file || tree.kind(id) == .directory else { return nil }
-            let verdict = judged(id)
-            guard verdict.reason == .cloudSynced, let provider = verdict.owner else { return nil }
+            guard let provider = cloudProvider(ofLocalDataIn: id) else { return nil }
             let copy = LocalCopy(node: id, name: tree.name(id), path: tree.path(of: id), localBytes: tree.size(id),
                                  provider: provider)
             guard !copy.isICloud || environment.isUbiquitous(copy.path) else { return nil }
             return copy
         }
+    }
+
+    /// Whether `localCopies([id])` would list `id` (#54: the item menu offers it). Whether iCloud
+    /// holds it is asked once per node and kept until the verdicts drop (`ubiquity`); the sheet's
+    /// `localCopies` asks again.
+    func hasLocalCopy(_ id: NodeID) -> Bool {
+        guard let provider = cloudProvider(ofLocalDataIn: id) else { return false }
+        guard provider == SafetyTables.iCloudDriveName else { return true }
+        if let held = ubiquity[id] { return held }
+        let held = environment.isUbiquitous(tree.path(of: id))
+        ubiquity[id] = held
+        return held
+    }
+
+    /// Who syncs `id` when it is a file or folder judged synced by a cloud (`.cloudSynced`) that
+    /// holds local data (not removed, not only in the cloud, not empty); nil otherwise.
+    private func cloudProvider(ofLocalDataIn id: NodeID) -> String? {
+        let flags = tree.flags(id)
+        guard !flags.contains(.removed), !flags.contains(.dataless), tree.size(id) > 0,
+              tree.kind(id) == .file || tree.kind(id) == .directory else { return nil }
+        let verdict = judged(id)
+        guard verdict.reason == .cloudSynced else { return nil }
+        return verdict.owner
     }
 
     /// Removes the local copy of each of `ids` synced by iCloud Drive, re-checking each right

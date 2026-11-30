@@ -70,6 +70,7 @@ extension ScanModel {
             let after = Set(resolved.ids)
             if selection != after { selection = after }
             if selectionTotal != resolved.total { selectionTotal = resolved.total }
+            if selectionHasLocalCopies != resolved.hasLocalCopies { selectionHasLocalCopies = resolved.hasLocalCopies }
             return after != before
         }
         selectionWork = Task { _ = await task.value }

@@ -61,7 +61,6 @@ struct SidebarView: View {
 /// cloud items with local data) and "Sposta nel Cestino…".
 private struct SelectionBar: View {
     let model: ScanModel
-    @State private var hasLocalCopies = false
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
@@ -72,7 +71,7 @@ private struct SelectionBar: View {
             HStack(spacing: 8) {
                 Button("Deseleziona") { model.clearSelection() }
                 Spacer(minLength: 0)
-                if hasLocalCopies {
+                if model.selectionHasLocalCopies {
                     Button("Rimuovi copia locale…") { model.requestLocalCopy(Array(model.selection)) }
                         .disabled(model.trashUnavailableReason != nil)
                         .help(model.trashUnavailableReason.map { Text($0) }
@@ -81,7 +80,6 @@ private struct SelectionBar: View {
                 TrashButton(model: model) { model.requestTrashOfSelection() }
             }
             .controlSize(.regular)
-            .task(id: model.selection) { hasLocalCopies = await model.hasLocalCopies(model.selection) }
         }
         .padding(.horizontal, WindowLayout.inspectorMargin)
         .padding(.vertical, WindowLayout.inspectorMargin)
