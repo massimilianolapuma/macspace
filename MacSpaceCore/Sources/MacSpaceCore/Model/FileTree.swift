@@ -45,15 +45,42 @@ public final class FileTree {
     /// Seconds since 1970 that ages are measured from, fixed for the tree's life.
     public let now: UInt32
 
+    /// How much the tree may hold: a caller filling it from outside data (`ScanStore.insert`) asks
+    /// `hasRoom` first (#65). `addChild` traps only past `Limits.fieldWidths`, the last resort.
+    let limits: Limits
+
     private static let categoryCount = FileCategory.allCases.count
     static let ageCount = AgeBucket.allCases.count
 
+    /// How many nodes, and bytes of names, a tree holds (the root included).
+    struct Limits: Sendable, Equatable {
+        var nodes: Int
+        var nameBytes: Int
+
+        /// The budget of a scan, well below `fieldWidths`: typical disks hold 2–10 million nodes and
+        /// at most a few hundred MB of names, and the tree costs tens of bytes per node. Tests
+        /// inject smaller limits to reach it with a few entries.
+        static let standard = Limits(nodes: 100_000_000, nameBytes: 1 << 30)
+        /// What the fields can address, past which `addChild` traps: node IDs and the count are
+        /// `Int32` (a snapshot decodes up to `Int32.max - 1` nodes), `nameEnds` offsets `UInt32`.
+        static let fieldWidths = Limits(nodes: Int(Int32.max) - 1, nameBytes: Int(UInt32.max))
+    }
+
     /// `rootCategory` is the root directory's context, `.other` for none; `rootFlags` are its flags; `now` is the time ages
     /// are measured from (seconds since 1970).
-    public init(rootName: String, rootPath: String, rootCategory: FileCategory = .other,
-                rootFlags: NodeFlags = [], now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970))) {
+    public convenience init(rootName: String, rootPath: String, rootCategory: FileCategory = .other,
+                            rootFlags: NodeFlags = [],
+                            now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970))) {
+        self.init(rootName: rootName, rootPath: rootPath, rootCategory: rootCategory, rootFlags: rootFlags, now: now,
+                  limits: .standard)
+    }
+
+    /// `init(rootName:…)` with `limits` in place of the standard budget (tests).
+    init(rootName: String, rootPath: String, rootCategory: FileCategory = .other, rootFlags: NodeFlags = [],
+         now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970)), limits: Limits) {
         self.rootPath = rootPath
         self.now = now
+        self.limits = limits
         parents.append(-1)
         firstChildren.append(-1)
         nextSiblings.append(-1)
@@ -78,6 +105,11 @@ public final class FileTree {
     /// Bytes held by the name arena.
     var nameArenaByteCount: Int { nameBytes.count }
 
+    /// Whether `nodes` more nodes holding `nameBytes` bytes of names in all still fit `limits`. O(1).
+    func hasRoom(nodes: Int, nameBytes: Int) -> Bool {
+        nodes <= limits.nodes - count && nameBytes <= limits.nameBytes - self.nameBytes.count
+    }
+
     /// Adds a node, then adds its size to `parent` and every ancestor, to their sizes, their
     /// `category` totals and the totals of `lastUsed`'s age bucket, and raises their last use to at
     /// least `lastUsed`. O(depth).
@@ -85,12 +117,14 @@ public final class FileTree {
     /// For a directory `category` is the context it imposes (`.other` for none); for anything else
     /// it is the node's own category. A directory's own size, if any, counts under its context.
     /// `inode` is the object's inode as read, 0 when unknown; `device`, a directory's device as listed.
+    /// Traps past `Limits.fieldWidths`; a scan stays within `limits` by asking `hasRoom` first.
     @discardableResult
     public func addChild(of parent: NodeID, name: String, kind: NodeKind,
                          allocatedSize: UInt64, flags: NodeFlags = [],
                          category: FileCategory = .other, lastUsed: UInt32 = 0, inode: UInt64 = 0,
                          device: Int32 = 0) -> NodeID {
         revision &+= 1
+        precondition(count < Limits.fieldWidths.nodes, "FileTree has too many nodes")
         let id = NodeID(parents.count)
         parents.append(parent)
         firstChildren.append(-1)
@@ -352,9 +386,10 @@ public final class FileTree {
     /// rebuilt from its files' sizes and last uses, as `addChild` would have added them at `now`.
     /// Removed nodes add nothing (they were subtracted). Precondition: `storage` is consistent
     /// (`SavedScan`'s decoding checks it).
-    init(storage: Storage, now: UInt32) {
+    init(storage: Storage, now: UInt32, limits: Limits = .standard) {
         rootPath = storage.rootPath
         self.now = now
+        self.limits = limits
         parents = storage.parents
         firstChildren = storage.firstChildren
         nextSiblings = storage.nextSiblings
@@ -617,7 +652,7 @@ public final class FileTree {
 
     private func appendName(_ name: String) {
         nameBytes.append(contentsOf: name.utf8)
-        precondition(nameBytes.count <= Int(UInt32.max), "FileTree name arena exceeds 4 GiB")
+        precondition(nameBytes.count <= Limits.fieldWidths.nameBytes, "FileTree name arena exceeds 4 GiB")
         nameEnds.append(UInt32(nameBytes.count))
     }
 

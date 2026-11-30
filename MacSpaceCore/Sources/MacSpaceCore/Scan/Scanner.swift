@@ -23,7 +23,7 @@ public struct ScanSummary: Sendable {
     /// Directories that could not be read.
     public var unreadable: Int
     /// Directories read only in part: the file system left an entry out (`DirectoryListing.isComplete`
-    /// false), not a read cut short by cancellation.
+    /// false) or the tree had no room for its entries (#65), not a read cut short by cancellation.
     public var partlyRead: Int
     public var totalSize: UInt64
     public var duration: Duration
@@ -180,7 +180,8 @@ public struct Scanner: Sendable {
         /// `partial`: the listing is incomplete (`DirectoryListing.isComplete`: an entry the file
         /// system reported an error for, or a malformed record, was left out) or was cut short by
         /// cancellation, so the directory's contents are not all known (`unverifiedDirectories`).
-        /// `incomplete`: the file system left an entry out (not cancellation), counted in `partlyRead`.
+        /// `incomplete`: the file system left an entry out (not cancellation), or the tree had no room
+        /// for the entries (`ScanStore.Inserted.isComplete`), counted in `partlyRead`.
         case read(id: NodeID, children: [(id: NodeID, request: DirectoryRequest)], files: Int, directories: Int,
                   bytes: UInt64,
                   partial: Bool, incomplete: Bool)
@@ -210,9 +211,13 @@ public struct Scanner: Sendable {
         // `read` also stops early (incomplete) once cancelled: only an incomplete listing of a task
         // still running is the file system's doing.
         let cancelled = Task.isCancelled
+        let inserted = await store.insert(entries, under: id, parentPath: path, boundary: boundary)
+        // Left out because the tree is full (#65): read in part, and none of it counted.
+        guard inserted.isComplete else {
+            return .read(id: id, children: [], files: 0, directories: 0, bytes: 0, partial: true, incomplete: true)
+        }
         let incomplete = !listing.isComplete && !cancelled
         let partial = !listing.isComplete || cancelled
-        let inserted = await store.insert(entries, under: id, parentPath: path, boundary: boundary)
         let children = inserted.descend.map {
             (id: $0.id, request: DirectoryRequest(path: $0.path, device: $0.device, inode: $0.inode))
         }

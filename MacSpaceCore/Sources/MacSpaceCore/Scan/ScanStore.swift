@@ -89,11 +89,19 @@ public actor ScanStore {
     public init(rootName: String, rootPath rawRootPath: String, home: String = NSHomeDirectory(),
                 now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970)),
                 history: any ChangeHistory = SystemChangeHistory()) {
+        self.init(rootName: rootName, rootPath: rawRootPath, home: home, now: now, history: history,
+                  limits: .standard)
+    }
+
+    /// `init(rootName:…)` with a tree bounded by `limits` instead of the standard budget (tests, #65).
+    init(rootName: String, rootPath rawRootPath: String, home: String = NSHomeDirectory(),
+         now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970)),
+         history: any ChangeHistory = SystemChangeHistory(), limits: FileTree.Limits) {
         let rootPath = Self.canonicalRoot(rawRootPath)
         let classifier = CategoryClassifier(home: home)
         let root = RootContext.resolve(rootPath: rootPath, classifier: classifier)
         self.init(tree: FileTree(rootName: rootName, rootPath: rootPath, rootCategory: root.context ?? .other,
-                                 rootFlags: root.flags, now: now),
+                                 rootFlags: root.flags, now: now, limits: limits),
                   home: home, history: history)
     }
 
@@ -122,6 +130,9 @@ public actor ScanStore {
         public var descend: [(id: NodeID, path: String, device: Int32, inode: UInt64)]
         /// Bytes added to the tree (hard-link duplicates count 0), so progress can match `rootSize`.
         public var bytes: UInt64
+        /// False when the entries were left out because the tree is full (`FileTree.limits`): the
+        /// folder then counts as read in part.
+        public var isComplete = true
     }
 
     /// Adds `entries` as children of `parent` (located at `parentPath`) and returns the child
@@ -139,10 +150,22 @@ public actor ScanStore {
     ///
     /// Sizes and last uses of ancestors move, so cached verdicts are dropped. Adds nothing under a
     /// `parent` that was moved to the Trash.
+    ///
+    /// When the entries do not all fit the tree's budget (`FileTree.limits`, well below what its
+    /// fixed-width fields address), none of them is added: `parent` joins `unverifiedDirectories`, as a folder
+    /// listed only in part, and the result is not `isComplete` (#65). A later, smaller folder may
+    /// still fit.
     public func insert(_ entries: [DirectoryEntry], under parent: NodeID, parentPath: String,
                        boundary: ScanBoundary) -> Inserted {
         // Moved to the Trash meanwhile: its contents are gone, adding them would corrupt the totals.
         guard !tree.flags(parent).contains(.removed) else { return Inserted(descend: [], bytes: 0) }
+        // One pass, no allocation: the reader's names are native UTF-8 strings, whose count is stored.
+        var nameBytes = 0
+        for entry in entries { nameBytes &+= entry.name.utf8.count }
+        guard tree.hasRoom(nodes: entries.count, nameBytes: nameBytes) else {
+            unverifiedDirectories.insert(parent)
+            return Inserted(descend: [], bytes: 0, isComplete: false)
+        }
         dropVerdicts()
         let prefix = parentPath.hasSuffix("/") ? parentPath : parentPath + "/"
         let parentContext = tree.context(parent)
