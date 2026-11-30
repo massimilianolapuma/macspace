@@ -67,9 +67,9 @@ public struct Scanner: Sendable {
     }
 
     public init(rootPath: String, boundary: ScanBoundary, maxConcurrency: Int = Scanner.defaultConcurrency) {
-        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency) { path throws(DirectoryReadError) in
-            try DirectoryReader.read(path: path)
-        }
+        // Each folder read is checked to be the one its parent's listing named (#66).
+        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency,
+                  listing: { request throws(DirectoryReadError) in try DirectoryReader.read(request) })
     }
 
     /// With `reader` in place of `DirectoryReader.read`, so tests can return incomplete listings.
@@ -152,8 +152,9 @@ public struct Scanner: Sendable {
                     unverified.append(id)
                 case .unreadable:
                     unreadable += 1
-                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete):
+                case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete, skipped):
                     if partial { unverified.append(id) }
+                    unreadable += skipped
                     if incomplete { partlyRead += 1 }
                     pending.append(contentsOf: children)
                     files += fileCount
@@ -181,9 +182,10 @@ public struct Scanner: Sendable {
         /// system reported an error for, or a malformed record, was left out) or was cut short by
         /// cancellation, so the directory's contents are not all known (`unverifiedDirectories`).
         /// `incomplete`: the file system left an entry out (not cancellation), counted in `partlyRead`.
+        /// `unreadable`: subfolders added unreadable without a read (`ScanStore.Inserted.unreadable`).
         case read(id: NodeID, children: [(id: NodeID, request: DirectoryRequest)], files: Int, directories: Int,
                   bytes: UInt64,
-                  partial: Bool, incomplete: Bool)
+                  partial: Bool, incomplete: Bool, unreadable: Int)
         case unreadable
         case skipped(NodeID)
     }
@@ -217,6 +219,6 @@ public struct Scanner: Sendable {
             (id: $0.id, request: DirectoryRequest(path: $0.path, device: $0.device, inode: $0.inode))
         }
         return .read(id: id, children: children, files: files, directories: directories,
-                     bytes: inserted.bytes, partial: partial, incomplete: incomplete)
+                     bytes: inserted.bytes, partial: partial, incomplete: incomplete, unreadable: inserted.unreadable)
     }
 }

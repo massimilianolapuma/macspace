@@ -225,12 +225,15 @@ extension ScanStore {
     }
 
     /// One new object, judged as `subtreeBlocker` judges a folder of the tree: contents not seen
-    /// (a mount point, dataless, on a device outside `devices`) are unverified; a verdict protected
+    /// (a mount point, dataless, on a device outside `devices`, or a folder whose name is not exact,
+    /// so it cannot be walked through it, #66) are unverified; a verdict protected
     /// for one of `subtreeBlockingReasons` blocks. Size and last use are unknown (0): no blocking
     /// rule depends on them.
-    private func judged(_ entry: DirectoryEntry, path: String, category: FileCategory, flags: NodeFlags,
-                        devices: Set<Int32>) -> TrashSkip? {
-        if entry.kind == .directory, entry.isMountPoint || entry.isDataless || !devices.contains(entry.device) {
+    /// Internal (not private) for tests.
+    func judged(_ entry: DirectoryEntry, path: String, category: FileCategory, flags: NodeFlags,
+                devices: Set<Int32>) -> TrashSkip? {
+        if entry.kind == .directory,
+           entry.isMountPoint || entry.isDataless || !entry.nameIsExact || !devices.contains(entry.device) {
             return .containsUnverified
         }
         let facts = NodeFacts(path: path, name: entry.name, kind: entry.kind, flags: flags, size: 0, lastUsed: 0,

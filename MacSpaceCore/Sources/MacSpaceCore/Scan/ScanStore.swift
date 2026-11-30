@@ -116,13 +116,20 @@ public actor ScanStore {
         public var descend: [(id: NodeID, path: String, device: Int32, inode: UInt64)]
         /// Bytes added to the tree (hard-link duplicates count 0), so progress can match `rootSize`.
         public var bytes: UInt64
+        /// Directories added unreadable (a name that is not valid UTF-8, #66), counted in
+        /// `ScanSummary.unreadable`.
+        public var unreadable: Int = 0
     }
 
     /// Adds `entries` as children of `parent` (located at `parentPath`) and returns the child
     /// directories to descend into, per `boundary`, with the bytes counted. Symbolic links and
     /// dataless directories are never descended; a dataless directory, like one the boundary does
     /// not descend (a mount point aside), joins `unverifiedDirectories`, since its contents are
-    /// never seen: `trash` skips it, and any folder holding it, as `.containsUnverified`. A file
+    /// never seen: `trash` skips it, and any folder holding it, as `.containsUnverified`. A
+    /// directory whose name is not exact (`DirectoryEntry.nameIsExact`, #66) is never descended,
+    /// since its path may lead to another folder: it is added `.unreadable`, as a folder the scan
+    /// could not read, and counted in `Inserted.unreadable`. A file whose name is not exact keeps
+    /// its size; `TrashGuard` refuses its path, which holds U+FFFD. A file
     /// with `linkCount > 1` is counted once per `(device, inode)`: later links are added with size 0
     /// and `.hardLinkDuplicate` (all are kept in `hardLinks`, so `trash` can move the bytes).
     ///
@@ -135,6 +142,7 @@ public actor ScanStore {
     /// `parent` that was moved to the Trash.
     public func insert(_ entries: [DirectoryEntry], under parent: NodeID, parentPath: String,
                        boundary: ScanBoundary) -> Inserted {
+        var unreadable = 0
         // Moved to the Trash meanwhile: its contents are gone, adding them would corrupt the totals.
         guard !tree.flags(parent).contains(.removed) else { return Inserted(descend: [], bytes: 0) }
         dropVerdicts()
@@ -148,6 +156,7 @@ public actor ScanStore {
             let (category, classified) = classify(entry, path: path, parentContext: parentContext,
                                                   parentFlags: parentFlags, siblings: entries)
             var flags = classified
+            if path != nil, !entry.nameIsExact { flags.insert(.unreadable) }
             var size = entry.allocatedSize
             let linkKey = entry.kind != .directory && entry.linkCount > 1
                 ? HardLinkKey(device: entry.device, inode: entry.inode) : nil
@@ -172,6 +181,11 @@ public actor ScanStore {
             }
             let id = tree.addChild(of: parent, name: entry.name, kind: entry.kind, allocatedSize: size,
                                    flags: flags, category: category, inode: entry.inode, device: entry.device)
+            // Its path may name a sibling spelled with U+FFFD, or nothing: never read through it.
+            guard entry.nameIsExact else {
+                unreadable += 1
+                continue
+            }
             // Only in the cloud: its contents are never listed, so they are unknown (fail closed).
             guard !entry.isDataless else {
                 unverifiedDirectories.insert(id)
@@ -184,7 +198,7 @@ public actor ScanStore {
                 unverifiedDirectories.insert(id)
             }
         }
-        return Inserted(descend: descend, bytes: bytes)
+        return Inserted(descend: descend, bytes: bytes, unreadable: unreadable)
     }
 
     /// How the scan classifies `entry`, listed with `siblings` in a folder whose context is

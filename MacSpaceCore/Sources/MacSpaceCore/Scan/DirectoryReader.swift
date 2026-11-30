@@ -19,6 +19,17 @@ public struct DirectoryListing: Sendable, Equatable {
 public enum DirectoryReader {
     static let bulkBufferSize = 256 * 1024
 
+    /// `read(path:includePrivateSize:)` of `request.path`, checked to be the folder `request` names:
+    /// when it carries an identity (a non-zero inode), the opened folder must have its device and
+    /// inode, or the read throws `.replaced` (#66). A path built from a name, or a folder replaced
+    /// since its parent was listed, may lead to another folder, whose contents must not stand for it.
+    public static func read(
+        _ request: DirectoryRequest, includePrivateSize: Bool = false
+    ) throws(DirectoryReadError) -> DirectoryListing {
+        try read(path: request.path, expected: request.inode == 0 ? nil : (request.device, request.inode),
+                 includePrivateSize: includePrivateSize)
+    }
+
     /// Lists the entries of the directory at `path` ("." and ".." are never reported).
     /// The listing is complete only when every entry the file system returned was parsed: an entry
     /// it reports a per-entry error for, or a malformed record, is left out (parsing goes on with the
@@ -31,14 +42,28 @@ public enum DirectoryReader {
     public static func read(
         path: String, includePrivateSize: Bool = false
     ) throws(DirectoryReadError) -> DirectoryListing {
+        try read(path: path, expected: nil, includePrivateSize: includePrivateSize)
+    }
+
+    /// `read(path:includePrivateSize:)`, throwing `.replaced` when `expected` (device, inode) is
+    /// given and the folder opened is not that one. The descriptor that is then listed is checked,
+    /// with `fgetattrlist`: the attributes (`ATTR_CMN_DEVID`, `ATTR_CMN_FILEID`) the listing that
+    /// named the folder, and `stat`, report, so they compare alike on every file system.
+    private static func read(
+        path: String, expected: (device: Int32, inode: UInt64)?, includePrivateSize: Bool
+    ) throws(DirectoryReadError) -> DirectoryListing {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw DirectoryReadError(errno: errno) }
         defer { close(fd) }
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
+        defer { buffer.deallocate() }
+        if let expected {
+            let opened = try describe(descriptor: fd, buffer: buffer, size: bulkBufferSize)
+            guard opened.device == expected.device, opened.inode == expected.inode else { throw .replaced }
+        }
 
         var request = attributeRequest(includeError: true, includePrivateSize: includePrivateSize)
         let options = includePrivateSize ? UInt64(FSOPT_ATTR_CMN_EXTENDED) : 0
-        let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
-        defer { buffer.deallocate() }
 
         var listing = DirectoryListing(entries: [], isComplete: true)
         while true {
@@ -58,9 +83,11 @@ public enum DirectoryReader {
         }
         // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
         // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
-        // when it cannot be examined: a mismatch then refuses (never allows) a move.
+        // when it cannot be examined (or its name is not exact, so its path may lead elsewhere): a
+        // mismatch then refuses (never allows) a move, and reading it by that identity fails.
         let base = path.hasSuffix("/") ? path : path + "/"
-        for index in listing.entries.indices where listing.entries[index].isFirmlink {
+        for index in listing.entries.indices
+        where listing.entries[index].isFirmlink && listing.entries[index].nameIsExact {
             if let real = try? stat(path: base + listing.entries[index].name),
                real.kind == listing.entries[index].kind {
                 listing.entries[index].resolveFirmlink(to: real)
@@ -120,6 +147,20 @@ public enum DirectoryReader {
         return entry
     }
 
+    /// Describes the object open at `fd`, as `stat(path:)` describes one at a path, using `buffer`
+    /// (`size` bytes, at least 4096) as scratch.
+    private static func describe(
+        descriptor fd: Int32, buffer: UnsafeMutableRawPointer, size: Int
+    ) throws(DirectoryReadError) -> DirectoryEntry {
+        var request = attributeRequest(includeError: false, includePrivateSize: false)
+        guard fgetattrlist(fd, &request, buffer, size, 0) == 0 else { throw DirectoryReadError(errno: errno) }
+        let length = min(Int(buffer.loadUnaligned(as: UInt32.self)), size)
+        guard let entry = parseRecord(UnsafeRawBufferPointer(start: buffer, count: length)) else {
+            throw .other(EIO)
+        }
+        return entry
+    }
+
     // MARK: - Attribute buffer
 
     private static let commonAttributes: attrgroup_t =
@@ -145,7 +186,8 @@ public enum DirectoryReader {
     /// file, then extended common (`forkattr`, only ever requested as such) — each starting on a
     /// 4-byte boundary. Attributes not in the returned set are absent.
     /// Returns nil for records that report an error or are malformed (`read` then marks its
-    /// listing incomplete).
+    /// listing incomplete). A name that is not valid UTF-8 is decoded with U+FFFD in place of the
+    /// invalid bytes and the entry says so (`nameIsExact` false).
     static func parseRecord(_ record: UnsafeRawBufferPointer) -> DirectoryEntry? {
         var cursor = Cursor(record: record, offset: MemoryLayout<UInt32>.size)
         guard let returned = cursor.read(attribute_set_t.self) else { return nil }
@@ -159,8 +201,8 @@ public enum DirectoryReader {
         let nameRefOffset = cursor.offset
         guard common & attrgroup_t(ATTR_CMN_NAME) != 0,
               let nameRef = cursor.read(attrreference_t.self),
-              let name = decodeName(record, at: nameRefOffset + Int(nameRef.attr_dataoffset),
-                                    length: Int(nameRef.attr_length))
+              let (name, nameIsExact) = decodeName(record, at: nameRefOffset + Int(nameRef.attr_dataoffset),
+                                                   length: Int(nameRef.attr_length))
         else { return nil }
 
         var device: Int32 = 0
@@ -230,7 +272,8 @@ public enum DirectoryReader {
             modificationTime: modificationTime,
             accessTime: accessTime,
             privateSize: privateSize,
-            isFirmlink: flags & UInt32(SF_FIRMLINK) != 0
+            isFirmlink: flags & UInt32(SF_FIRMLINK) != 0,
+            nameIsExact: nameIsExact
         )
     }
 
@@ -239,14 +282,24 @@ public enum DirectoryReader {
     }
 
     /// `attr_length` counts the trailing NUL; the bytes must lie entirely inside the record.
-    private static func decodeName(_ record: UnsafeRawBufferPointer, at offset: Int, length: Int) -> String? {
+    /// `exact` is false when the bytes are not valid UTF-8: the name is then decoded lossily (U+FFFD
+    /// for each invalid sequence) and names, as a path, another object or none (#66). Valid bytes
+    /// decode to themselves; invalid ones cannot (the decoded name is valid UTF-8), so comparing the
+    /// two tells them apart with no allocation and a single decode (a validating initializer costs
+    /// about three times as much per name).
+    private static func decodeName(_ record: UnsafeRawBufferPointer, at offset: Int,
+                                   length: Int) -> (name: String, exact: Bool)? {
         guard length > 0, offset >= 0, offset + length <= record.count else { return nil }
         var bytes = UnsafeRawBufferPointer(rebasing: record[offset..<(offset + length)])
         if let nul = bytes.firstIndex(of: 0) {
             bytes = UnsafeRawBufferPointer(rebasing: bytes[..<nul])
         }
-        guard !bytes.isEmpty else { return nil }
-        return String(decoding: bytes, as: UTF8.self)
+        guard let source = bytes.baseAddress, !bytes.isEmpty else { return nil }
+        var name = String(decoding: bytes, as: UTF8.self)
+        let exact = name.utf8.count == bytes.count && name.withUTF8 { decoded in
+            decoded.baseAddress.map { memcmp($0, source, bytes.count) == 0 } ?? false
+        }
+        return (name, exact)
     }
 
     private static func nodeKind(_ type: fsobj_type_t?) -> NodeKind {

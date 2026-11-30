@@ -104,9 +104,14 @@ import Testing
 /// length, returned set, error, name reference, object type, then the NUL-terminated name,
 /// padded to 4 bytes. `length` overrides the length field (0, or past the buffer's end).
 private func packedRecord(_ name: String, error: UInt32 = 0, length: UInt32? = nil) -> [UInt8] {
+    packedRecord(nameBytes: Array(name.utf8), error: error, length: length)
+}
+
+/// `packedRecord` with the name given as raw bytes (NUL added), which need not be valid UTF-8.
+private func packedRecord(nameBytes raw: [UInt8], error: UInt32 = 0, length: UInt32? = nil) -> [UInt8] {
     var bytes: [UInt8] = []
     func put(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { bytes += $0 } }
-    let nameBytes = Array(name.utf8) + [0]
+    let nameBytes = raw + [0]
     let fixed = 4 + 20 + 4 + 8 + 4   // length, attribute_set_t, error, attrreference_t, objtype
     let total = (fixed + nameBytes.count + 3) & ~3
     put(length ?? UInt32(total))
@@ -168,7 +173,57 @@ private func parse(_ records: [[UInt8]], count: Int, padding: Int = 64) -> (entr
         #expect(entry.inode == real.inode, "\(entry.name)")
         #expect(entry.device == real.device, "\(entry.name)")
         #expect(entry.kind == .directory, "\(entry.name)")
+        // Read by that identity, the firmlink leads to that very folder (#66: a mismatch is unreadable).
+        let request = DirectoryRequest(path: "/" + entry.name, device: entry.device, inode: entry.inode)
+        #expect(throws: Never.self, "\(entry.name)") { _ = try DirectoryReader.read(request) }
         checked += 1
     }
     #expect(checked == firmlinked.count)
+}
+
+// MARK: - Names that are not valid UTF-8 (#66)
+
+@Test func nameThatIsNotValidUTF8IsFlagged() {
+    // "a\xFF", a lone continuation byte, and a truncated 4-byte sequence (as long as its decoded
+    // form): decoded with U+FFFD, and flagged so nothing reaches the object through that name (it
+    // may name a sibling literally called "a\u{FFFD}").
+    let batch = parse([packedRecord(nameBytes: [0x61, 0xFF]), packedRecord(nameBytes: [0x80, 0x62]),
+                       packedRecord(nameBytes: [0xF0, 0x9F, 0x98, 0x61])], count: 3)
+    #expect(batch.complete)
+    #expect(batch.entries.map(\.name) == ["a\u{FFFD}", "\u{FFFD}b", "\u{FFFD}a"])
+    #expect(batch.entries.allSatisfy { !$0.nameIsExact })
+}
+
+@Test func validNamesAreExactEvenWithAReplacementCharacter() {
+    // U+FFFD spelled as valid UTF-8 (EF BF BD) is an ordinary name; so are multi-byte ones.
+    let names = ["a\u{FFFD}", "caf\u{E9}", "📦 pacco", "plain"]
+    let batch = parse(names.map { packedRecord($0) }, count: names.count)
+    #expect(batch.entries.map(\.name) == names)
+    #expect(batch.entries.allSatisfy { $0.nameIsExact })
+}
+
+@Test func readChecksTheFolderIsTheOneRequested() throws {
+    // A folder replaced between its parent's listing and its own read: the path now leads to another
+    // folder, which must not be listed as the requested one (#66).
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/old.bin", bytes: 1)
+    let path = fx.root.path + "/a"
+    let old = try DirectoryReader.stat(path: path)
+    let request = DirectoryRequest(path: path, device: old.device, inode: old.inode)
+    #expect(try DirectoryReader.read(request).entries.map(\.name) == ["old.bin"])
+
+    try FileManager.default.moveItem(atPath: path, toPath: fx.root.path + "/moved")
+    try fx.file("a/new.bin", bytes: 1)
+    let new = try DirectoryReader.stat(path: path)
+    try #require(new.inode != old.inode)
+    #expect(throws: DirectoryReadError.replaced) { try DirectoryReader.read(request) }
+    var otherDevice = request
+    otherDevice.inode = new.inode
+    otherDevice.device = new.device &+ 1
+    #expect(throws: DirectoryReadError.replaced) { try DirectoryReader.read(otherDevice) }
+    // The folder that is there now, as requested; a request without an identity checks nothing.
+    #expect(try DirectoryReader.read(DirectoryRequest(path: path, device: new.device, inode: new.inode))
+        .entries.map(\.name) == ["new.bin"])
+    #expect(try DirectoryReader.read(DirectoryRequest(path: path, device: 0, inode: 0)).entries.map(\.name)
+        == ["new.bin"])
 }

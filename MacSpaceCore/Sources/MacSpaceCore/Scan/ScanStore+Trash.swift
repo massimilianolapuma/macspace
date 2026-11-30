@@ -78,10 +78,13 @@ extension ScanStore {
     ///   and the mount table is read without waiting (`MNT_NOWAIT`).
     /// - S4: contents added after the scan are judged at step 8; only changes made while that check
     ///   runs, before the move, remain. Open files, running apps and mounts are read live.
-    /// - S2: names are decoded lossily; `TrashGuard` refuses a path holding U+FFFD, and a descendant
-    ///   directory whose name was not decoded exactly fails the reader, so it is `.unreadable` in the
-    ///   tree (or unlistable at step 8) and its folder is `.containsUnverified`. A descendant *file*
-    ///   with such a name is not judged by name, only moved along with its folder.
+    /// - S2: a name that is not valid UTF-8 is decoded lossily (U+FFFD) and flagged by the reader
+    ///   (`DirectoryEntry.nameIsExact`, #66). `TrashGuard` refuses a path holding U+FFFD; a directory
+    ///   with such a name is never read through it (its path may lead to a sibling literally named
+    ///   so), so it is `.unreadable` in the tree (unverified at step 8) and its folder is
+    ///   `.containsUnverified`; a folder read is also checked to be the one listed (device and
+    ///   inode). A descendant *file* with such a name is not judged by name, only moved along with
+    ///   its folder.
     /// - Environment: the store judges against the environment it was last given; the app hands it
     ///   the apps running right before the move, in the same actor call (`trash(_:environment:…)`,
     ///   ruling R41), so only the window between that read and the move remains.
@@ -426,6 +429,7 @@ extension ScanStore {
         case .nameTooLong: code = ENAMETOOLONG
         case .notADirectory: code = ENOTDIR
         case .other(let c): code = c
+        case .replaced: code = ESTALE
         }
         return NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedDescription
     }
