@@ -9,6 +9,8 @@ public struct DirectoryEntry: Sendable, Equatable {
     public private(set) var device: Int32
     public private(set) var inode: UInt64
     public let linkCount: UInt32
+    /// A volume is mounted here, or would be on access (an autofs trigger, an NFSv4 mirror mount:
+    /// `DIR_MNTSTATUS_TRIGGER`), so listing it would cross onto another volume (or mount one).
     public let isMountPoint: Bool
     /// Contents live only in the cloud (`SF_DATALESS`); `allocatedSize` reflects the local footprint.
     public let isDataless: Bool
@@ -22,12 +24,17 @@ public struct DirectoryEntry: Sendable, Equatable {
     /// A firmlink (`SF_FIRMLINK`: `/Users`, `/Applications`… seen from the system volume) as a
     /// listing reports it: `inode` is then the system volume's placeholder until `read` resolves it.
     let isFirmlink: Bool
+    /// False when the file system gave a name that is not valid UTF-8 (possible on NFS, SMB or FUSE
+    /// volumes, never on APFS or HFS+): `name` then holds U+FFFD in place of the invalid bytes, so a
+    /// path built from it may name another object (a sibling literally named so) or none, and must
+    /// never be used to reach this one (#66).
+    public let nameIsExact: Bool
 
     public init(
         name: String, kind: NodeKind, allocatedSize: UInt64, device: Int32, inode: UInt64,
         linkCount: UInt32, isMountPoint: Bool, isDataless: Bool,
         modificationTime: UInt32 = 0, accessTime: UInt32 = 0, privateSize: UInt64? = nil,
-        isFirmlink: Bool = false
+        isFirmlink: Bool = false, nameIsExact: Bool = true
     ) {
         self.name = name
         self.kind = kind
@@ -41,6 +48,7 @@ public struct DirectoryEntry: Sendable, Equatable {
         self.accessTime = accessTime
         self.privateSize = privateSize
         self.isFirmlink = isFirmlink
+        self.nameIsExact = nameIsExact
     }
 
     /// Takes the identity of the folder a firmlink leads to (`real`, from `stat` on its path).
@@ -52,6 +60,8 @@ public struct DirectoryEntry: Sendable, Equatable {
 
 public enum DirectoryReadError: Error, Equatable {
     case permissionDenied, notFound, nameTooLong, notADirectory, other(Int32)
+    /// The path led to another folder than the one requested (another device or inode, #66).
+    case replaced
 
     init(errno code: Int32) {
         switch code {

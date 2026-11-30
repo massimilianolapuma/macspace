@@ -101,10 +101,13 @@ extension ScanStore {
     ///   before step 6.
     /// - S4: contents added after the scan are judged at step 8; only changes made while that check
     ///   runs, before the move, remain. Open files, running apps and mounts are read live.
-    /// - S2: names are decoded lossily; `TrashGuard` refuses a path holding U+FFFD, and a descendant
-    ///   directory whose name was not decoded exactly fails the reader, so it is `.unreadable` in the
-    ///   tree (or unlistable at step 8) and its folder is `.containsUnverified`. A descendant *file*
-    ///   with such a name is not judged by name, only moved along with its folder.
+    /// - S2: a name that is not valid UTF-8 is decoded lossily (U+FFFD) and flagged by the reader
+    ///   (`DirectoryEntry.nameIsExact`, #66). `TrashGuard` refuses a path holding U+FFFD; a directory
+    ///   with such a name is never read through it (its path may lead to a sibling literally named
+    ///   so), so it is `.unreadable` in the tree (unverified at step 8) and its folder is
+    ///   `.containsUnverified`; a folder read is also checked to be the one listed (device and
+    ///   inode). A descendant *file* with such a name is not judged by name, only moved along with
+    ///   its folder.
     /// - Environment: the store judges against the environment it was last given; the app hands it
     ///   the apps running right before the move, in the same actor call (`trash(_:environment:…)`,
     ///   ruling R41), so only the window between that read and the move remains.
@@ -453,7 +456,7 @@ extension ScanStore {
                   Self.sameObject(entry, inode: tree.inode(folder)),
                   Self.sameDevice(entry, device: tree.device(ofDirectory: folder)),
                   // The root is opened by its path: its own name is not the tree's to check.
-                  folder == FileTree.root || Self.sameName(entry.name, tree.name(folder))
+                  folder == FileTree.root || Self.sameName(entry, tree.name(folder))
             else {
                 close(descriptor)
                 return .blocked(.changed)
@@ -476,14 +479,17 @@ extension ScanStore {
         }
         if let change = Self.onDiskChange(entry, kind: tree.kind(id), devices: devices) { return blocked(change) }
         guard Self.sameObject(entry, inode: tree.inode(id)),
-              Self.sameName(entry.name, name) || Self.holdsLink(named: name, of: entry, in: folder)
+              Self.sameName(entry, name) || Self.holdsLink(named: name, of: entry, in: folder)
         else { return blocked(.changed) }
         return .same(OnDiskItem(folder: folder, entry: entry))
     }
 
-    /// Whether two names are the same bytes (Swift's `==` would equate canonically equivalent
-    /// spellings, such as KELVIN SIGN and `K`).
-    static func sameName(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
+    /// Whether `entry`'s name on disk is `name`, byte for byte: read exactly (#66: a name that is not
+    /// valid UTF-8 was decoded lossily and says nothing), and the same bytes (Swift's `==` would
+    /// equate canonically equivalent spellings, such as KELVIN SIGN and `K`).
+    static func sameName(_ entry: DirectoryEntry, _ name: String) -> Bool {
+        entry.nameIsExact && entry.name.utf8.elementsEqual(name.utf8)
+    }
 
     /// For a hard-linked file whose reported name is another link's: whether the folder open as
     /// `folder` lists an entry named exactly `name` with `entry`'s inode.
@@ -493,7 +499,7 @@ extension ScanStore {
         guard listed >= 0 else { return false }
         defer { close(listed) }
         guard let listing = try? DirectoryReader.read(descriptor: listed) else { return false }
-        return listing.entries.contains { sameName($0.name, name) && $0.inode == entry.inode }
+        return listing.entries.contains { sameName($0, name) && $0.inode == entry.inode }
     }
 
     /// Step 11 of `trash`: whether `moveToTrash` moved `item` itself. It must be gone from the
@@ -602,6 +608,7 @@ extension ScanStore {
         case .nameTooLong: code = ENAMETOOLONG
         case .notADirectory: code = ENOTDIR
         case .other(let c): code = c
+        case .replaced: code = ESTALE
         }
         return NSError(domain: NSPOSIXErrorDomain, code: Int(code)).localizedDescription
     }

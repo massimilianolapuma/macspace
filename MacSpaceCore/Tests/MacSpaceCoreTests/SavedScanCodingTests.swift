@@ -90,3 +90,62 @@ private func saved(_ fx: Fixture) async throws -> SavedScan {
     #expect(bytes == original.encoded())
     #expect(try SavedScan(decoding: bytes).rootPath == original.rootPath)
 }
+
+// #65: macOS rejects a single `write` of more than INT_MAX bytes (EINVAL), and a big tree's arrays
+// go to the file in one piece, so each write is clamped to `maxWrite`.
+
+@Test func writeAllClampsEachWrite() throws {
+    let bytes = [UInt8](0..<10)
+    var asked: [Int] = []
+    try bytes.withUnsafeBytes { buffer in
+        try SavedScan.writeAll(buffer, maxWrite: 4) { _, count in
+            asked.append(count)
+            return count
+        }
+    }
+    #expect(asked == [4, 4, 2])
+}
+
+@Test func writeAllFinishesShortWritesAndRetriesInterrupts() throws {
+    let bytes = [UInt8](0..<10)
+    var written: [UInt8] = []
+    var interrupted = false
+    try bytes.withUnsafeBytes { buffer in
+        try SavedScan.writeAll(buffer, maxWrite: 1 << 30) { start, count in
+            if !interrupted {
+                interrupted = true
+                errno = EINTR
+                return -1
+            }
+            let n = min(count, 3)
+            written += UnsafeRawBufferPointer(start: start, count: n)
+            return n
+        }
+    }
+    #expect(written == bytes)
+}
+
+@Test func writeAllThrowsTheWriteError() {
+    let bytes = [UInt8](0..<10)
+    #expect(throws: POSIXError(.EINVAL)) {
+        try bytes.withUnsafeBytes { buffer in
+            try SavedScan.writeAll(buffer, maxWrite: 4) { _, _ in
+                errno = EINVAL
+                return -1
+            }
+        }
+    }
+}
+
+/// The real writer, clamped to a few bytes per write: the file still holds exactly `encoded()`.
+@Test func snapshotWrittenInSmallWritesIsTheSameBytes() async throws {
+    let fx = try richFixture(); defer { fx.cleanup() }
+    let place = try Fixture(); defer { place.cleanup() }
+    let original = try await saved(fx)
+    let file = place.root.appendingPathComponent("small-writes.snapshot")
+    let fd = open(file.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o600)
+    try #require(fd >= 0)
+    defer { close(fd) }
+    try original.write(toDescriptor: fd, maxWrite: 7)
+    #expect(try Data(contentsOf: file) == original.encoded())
+}
