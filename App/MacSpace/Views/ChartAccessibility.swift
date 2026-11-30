@@ -88,6 +88,12 @@ enum ChartSelection {
         (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.command)
     }
 
+    /// Whether the click being handled was a control-click, which opens the context menu (#47).
+    @MainActor
+    static var isMenuClick: Bool {
+        (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).contains(.control)
+    }
+
     /// Selects or deselects `node` (nil: a merged "altri" element, never selectable); the Mac beeps
     /// when the store refuses it (the root, a protected item, or one inside a selected folder).
     @MainActor
@@ -108,6 +114,22 @@ extension View {
     /// re-evaluates only the elements, not the chart around them.
     func selectionAction(node: NodeID?, model: ScanModel) -> some View {
         modifier(SelectionAction(node: node, model: model))
+    }
+
+    /// "Mostra nel Finder" and "Copia percorso" on an element (#47), acting on it alone.
+    func finderActions(reveal: @escaping () -> Void, copy: @escaping () -> Void) -> some View {
+        accessibilityAction(named: Text("Mostra nel Finder"), reveal)
+            .accessibilityAction(named: Text("Copia percorso"), copy)
+    }
+
+    /// `finderActions` on a segment, tile or list row; none on a merged "altri" element (nil).
+    @ViewBuilder
+    func finderActions(node: NodeID?, model: ScanModel) -> some View {
+        if let node {
+            finderActions { model.revealInFinder([node]) } copy: { model.copyPaths([node]) }
+        } else {
+            self
+        }
     }
 
     /// "Torna su" on the chart itself; registered only while there is a level above.

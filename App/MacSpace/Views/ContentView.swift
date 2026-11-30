@@ -66,6 +66,7 @@ struct ContentView: View {
             }
             .focusedSceneValue(\.goUp, canGoUp ? GoUpAction(model: model) : nil)
             .focusedSceneValue(\.fullScan, canFullScan ? FullScanAction(model: model, safety: safety, target: target) : nil)
+            .focusedSceneValue(\.revealInFinder, canReveal ? RevealAction(model: model) : nil)
             .background {
                 // ⌘[ also goes up a level, as in Finder (⌘↑ is "Vai › Cartella superiore").
                 Button { model.goUp() } label: { EmptyView() }
@@ -146,6 +147,12 @@ struct ContentView: View {
     /// "Archivio › Analisi completa" acts on this window: not while it scans, nor with a sheet up.
     private var canFullScan: Bool {
         !model.isScanning && model.update == nil && model.pendingTrash == nil && model.trashReport == nil
+            && !showOnboarding && !choosingFolder
+    }
+
+    /// "Archivio › Mostra nel Finder" acts on this window: a scan is shown and no sheet is up.
+    private var canReveal: Bool {
+        model.hasScan && model.pendingTrash == nil && model.trashReport == nil && model.pendingLocalCopy == nil
             && !showOnboarding && !choosingFolder
     }
 

@@ -15,6 +15,8 @@ struct SunburstPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The segment this layer last hovered, so leaving the chart never clears a list hover.
     @State private var chartHoveredID: String?
+    /// What a right-click acts on (#47): the last hover target, kept when the hover ends.
+    @State private var menuTarget: ChartMenuTarget = .nothing
 
     var body: some View {
         Color.clear
@@ -27,6 +29,7 @@ struct SunburstPointerLayer: View {
                     updateHover()
                 case .ended:
                     pointer = nil
+                    updateMenuTarget(.hoverEnded)
                     if hover.overCenter { hover.overCenter = false }
                     if let id = model.hovered?.id, id == chartHoveredID { model.hovered = nil }
                 }
@@ -34,9 +37,13 @@ struct SunburstPointerLayer: View {
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
+            .contextMenu {
+                ChartContextMenu(model: model, target: menuTarget) { updateMenuTarget(.menuActed) }
+            }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The arcs move under a still pointer: follow them while they settle.
+                updateMenuTarget(.chartChanged(shown: Set(model.segments.compactMap(\.node))))
                 updateHover()
                 try? await Task.sleep(for: .seconds(motion.duration + 0.02))
                 if !Task.isCancelled { updateHover() }
@@ -87,6 +94,11 @@ struct SunburstPointerLayer: View {
         return .segment(segment)
     }
 
+    private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
+        let next = menuTarget.applying(event)
+        if next != menuTarget { menuTarget = next }
+    }
+
     private func updateHover() {
         guard let pointer else { return }
         Perf.interval("updateHover") {
@@ -95,12 +107,20 @@ struct SunburstPointerLayer: View {
             if hover.overCenter != overCenter { hover.overCenter = overCenter }
             let segment: ArcSegment? = if case let .segment(segment) = target { segment } else { nil }
             chartHoveredID = segment?.id
+            let menu: ChartMenuTarget = switch target {
+            case .center: .center
+            case let .segment(segment): segment.node.map { .node($0, hasChildren: segment.hasChildren) } ?? .nothing
+            case .none: .nothing
+            }
+            updateMenuTarget(.hovered(menu))
             if model.hovered != segment { model.hovered = segment }
         }
     }
 
     /// A click drills into a folder (the center goes up); a ⌘-click selects or deselects a segment.
     private func click(at point: CGPoint) {
+        // A control-click opens the context menu only.
+        if ChartSelection.isMenuClick { return }
         let target = target(at: point)
         if ChartSelection.isSelectClick {
             guard case let .segment(segment) = target else { return }

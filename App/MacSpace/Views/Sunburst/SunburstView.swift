@@ -109,6 +109,7 @@ struct SunburstView: View {
                     .accessibilityValue(Text(verbatim: subject.spokenValue))
                     .chartOpenAction(node: segment.node, hasChildren: segment.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: segment.node, model: model)
+                    .finderActions(node: segment.node, model: model)
             }
         }
     }
@@ -166,7 +167,9 @@ struct SunburstView: View {
                 .fill(.clear)
                 .contentShape(Circle())
                 .frame(width: 2 * geometry.centerRadius, height: 2 * geometry.centerRadius)
-                .onTapGesture { volumeShown = true }
+                .onTapGesture { if !ChartSelection.isMenuClick { volumeShown = true } }
+                // Over the pointer layer's center: the folder shown's menu must be here too (#47).
+                .contextMenu { CenterContextMenu(model: model) }
                 .help(Text("Dettagli del volume"))
                 .popover(isPresented: $volumeShown, arrowEdge: .bottom) { VolumePopover(details: volume) }
                 .position(geometry.center)

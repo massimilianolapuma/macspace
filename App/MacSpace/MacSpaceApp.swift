@@ -45,16 +45,32 @@ struct GoUpAction: Equatable {
 }
 
 /// "Archivio › Analisi completa": the key window's target scanned again in full, its snapshot
-/// (if one is shown) staying on screen until the scan ends.
+/// (if one is shown) staying on screen until the scan ends. Then "Mostra nel Finder" (⌘⇧R, #47):
+/// the key window's selection, or the folder it shows.
 struct ScanCommands: Commands {
     @FocusedValue(\.fullScan) private var fullScan
+    @FocusedValue(\.revealInFinder) private var reveal
 
     var body: some Commands {
         CommandGroup(after: .newItem) {
             Button("Analisi completa") { fullScan?() }
                 .disabled(fullScan == nil)
+            Divider()
+            Button("Mostra nel Finder") { reveal?() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(reveal == nil)
         }
     }
+}
+
+/// Showing one window's selection, or the folder it shows, in the Finder; published by the key
+/// window while a scan is shown and no sheet is up (see `GoUpAction`).
+struct RevealAction: Equatable {
+    let model: ScanModel
+
+    @MainActor func callAsFunction() { model.revealSelectionOrCenter() }
+
+    static func == (lhs: RevealAction, rhs: RevealAction) -> Bool { lhs.model === rhs.model }
 }
 
 /// A full scan of one window's target, published by the key window while it can start one (see
@@ -79,4 +95,6 @@ extension FocusedValues {
     @Entry var goUp: GoUpAction?
     /// The key window's full scan; nil while it cannot start one.
     @Entry var fullScan: FullScanAction?
+    /// The key window's "Mostra nel Finder"; nil while it has no scan or a sheet is up.
+    @Entry var revealInFinder: RevealAction?
 }

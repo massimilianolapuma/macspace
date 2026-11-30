@@ -343,6 +343,12 @@
     "Controllo degli elementi…" : {
 
     },
+    "Copia %lld percorsi" : {
+
+    },
+    "Copia percorso" : {
+
+    },
     "Copie locali di file nel cloud" : {
 
     },
@@ -517,6 +523,9 @@
     "Mostra %@ nel Cestino" : {
 
     },
+    "Mostra %lld elementi nel Finder" : {
+
+    },
     "Mostra meno" : {
 
     },
@@ -524,6 +533,9 @@
 
     },
     "Mostra nel Finder" : {
+
+    },
+    "Mostra nel grafico" : {
 
     },
     "Mostra o nasconde il pannello" : {
