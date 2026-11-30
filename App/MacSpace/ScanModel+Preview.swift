@@ -9,6 +9,7 @@ extension ScanModel {
     /// showing `clicked`, or the first when nil. Beeps when nothing can be shown.
     func preview(_ ids: [NodeID], clicked: NodeID?) {
         guard let store, !ids.isEmpty else { return }
+        let request = previewRequests.begin()
         Task {
             var paths: [String] = []
             var clickedPath: String?
@@ -19,17 +20,18 @@ extension ScanModel {
                 paths.append(path)
                 if id == clicked { clickedPath = path }
             }
-            guard store === self.store else { return }
+            guard store === self.store, previewRequests.isCurrent(request) else { return }
             // The clicked item itself cannot be previewed: show nothing rather than another item.
             if clicked != nil, clickedPath == nil { return NSSound.beep() }
-            await open(paths: paths, clicked: clickedPath)
+            await open(paths: paths, clicked: clickedPath, request: request)
         }
     }
 
     /// Previews `paths`, already known previewable (suggestion, duplicate and Trash rows), showing
     /// `clicked`.
     func preview(paths: [String], clicked: String) {
-        Task { await open(paths: paths, clicked: clicked) }
+        let request = previewRequests.begin()
+        Task { await open(paths: paths, clicked: clicked, request: request) }
     }
 
     /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
@@ -37,16 +39,19 @@ extension ScanModel {
         preview(selection.sorted(), clicked: nil)
     }
 
-    /// Opens the panel on the files of `paths` still on disk, or beeps when the clicked one is gone
-    /// or none is left.
-    private func open(paths: [String], clicked: String?) async {
-        guard let items = await Self.onDisk(paths, clicked: clicked) else { return NSSound.beep() }
+    /// Opens the panel on the files of `paths` still on this Mac (not gone, not evicted to the cloud
+    /// since the scan), or beeps when the clicked one is not or none is left; nothing when a newer
+    /// request started meanwhile.
+    private func open(paths: [String], clicked: String?, request: Int) async {
+        let items = await Self.onDisk(paths, clicked: clicked)
+        guard previewRequests.isCurrent(request) else { return }
+        guard let items else { return NSSound.beep() }
         previewItems = items.items.map { URL(filePath: $0) }
         previewShown = URL(filePath: items.shown)
     }
 
     @concurrent nonisolated private static func onDisk(_ paths: [String],
                                                        clicked: String?) async -> (shown: String, items: [String])? {
-        PreviewRules.panelItems(clicked: clicked, candidates: paths) { FileManager.default.fileExists(atPath: $0) }
+        PreviewRules.panelItems(clicked: clicked, candidates: paths, exists: PreviewRules.isPreviewableOnDisk)
     }
 }

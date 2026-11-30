@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import MacSpaceCore
 
@@ -52,4 +53,31 @@ import Testing
 @Test func panelItemsDedupe() throws {
     let result = try #require(PreviewRules.panelItems(clicked: 1, candidates: [1, 1, 2]) { _ in true })
     #expect(result.shown == 1 && result.items == [1, 2])
+}
+
+// MARK: - On disk when the preview opens (final review I1, I2)
+
+@Test func onDiskPreviewableOnlyForLocalRegularFiles() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let file = try fx.file("a.jpg", bytes: 1_000)
+    let folder = fx.root.appendingPathComponent("d")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let toFolder = fx.root.appendingPathComponent("link-d").path
+    let toFile = fx.root.appendingPathComponent("link-a").path
+    try FileManager.default.createSymbolicLink(atPath: toFolder, withDestinationPath: folder.path)
+    try FileManager.default.createSymbolicLink(atPath: toFile, withDestinationPath: file.path)
+    #expect(PreviewRules.isPreviewableOnDisk(file.path))
+    #expect(PreviewRules.isPreviewableOnDisk(toFile))
+    #expect(!PreviewRules.isPreviewableOnDisk(folder.path))
+    #expect(!PreviewRules.isPreviewableOnDisk(toFolder))
+    #expect(!PreviewRules.isPreviewableOnDisk(fx.root.appendingPathComponent("gone").path))
+}
+
+@Test func latestRequestDropsOlderOnes() {
+    var requests = LatestRequest()
+    let first = requests.begin()
+    #expect(requests.isCurrent(first))
+    let second = requests.begin()
+    #expect(!requests.isCurrent(first))
+    #expect(requests.isCurrent(second))
 }

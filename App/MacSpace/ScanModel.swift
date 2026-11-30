@@ -126,6 +126,8 @@ final class ScanModel {
     var previewShown: URL?
     /// The files the panel's arrows move between.
     var previewItems: [URL] = []
+    /// Only the latest "Anteprima" opens the panel: an older one finishing late is dropped.
+    @ObservationIgnored var previewRequests = LatestRequest()
 
     // Selection and suggestions (`ScanModel+Selection.swift`).
 

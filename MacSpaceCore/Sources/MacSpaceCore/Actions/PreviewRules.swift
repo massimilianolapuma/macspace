@@ -1,3 +1,5 @@
+import Darwin
+
 /// Whether an item's "Anteprima" (Quick Look, #52) is offered.
 public enum PreviewAvailability: Sendable, Equatable {
     /// Offered.
@@ -30,4 +32,29 @@ public enum PreviewRules {
         }
         return items.first.map { ($0, items) }
     }
+
+    /// Whether `path` is, right now, a regular file whose contents are on this Mac (following
+    /// symlinks): checked when the panel opens, since the scan's flags can be stale (a file evicted
+    /// to the cloud since, a link to a folder). `stat` reads metadata only, so it never downloads.
+    public static func isPreviewableOnDisk(_ path: String) -> Bool {
+        var info = stat()
+        guard stat(path, &info) == 0 else { return false }
+        return info.st_mode & S_IFMT == S_IFREG && info.st_flags & UInt32(SF_DATALESS) == 0
+    }
+}
+
+/// The latest of several overlapping requests: an older one that finishes late is dropped, so it
+/// never replaces, or reopens, what a newer one showed.
+public struct LatestRequest: Sendable {
+    private var current = 0
+
+    public init() {}
+
+    /// Starts a request and returns its token; every earlier token stops being current.
+    public mutating func begin() -> Int {
+        current += 1
+        return current
+    }
+
+    public func isCurrent(_ token: Int) -> Bool { token == current }
 }
