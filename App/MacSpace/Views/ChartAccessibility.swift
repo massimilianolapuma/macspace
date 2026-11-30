@@ -149,11 +149,12 @@ extension View {
         }
     }
 
-    /// "Rimuovi solo la copia locale" (#54) on an item the item menu offers it on, for that item
-    /// alone (none on a merged "altri" element, nil); while the Trash is available.
+    /// "Rimuovi solo la copia locale" (#54) on an item marked as having a local copy, for that item
+    /// alone (none on a merged "altri" element, nil). It depends on the mark alone, so the Trash
+    /// becoming available or not re-renders nothing; `requestLocalCopy` beeps while it is not.
     @ViewBuilder
     func localCopyAction(node: NodeID?, model: ScanModel) -> some View {
-        if let node, model.localCopyIDs.contains(node), model.trashUnavailableReason == nil {
+        if let node, model.localCopyIDs.contains(node) {
             accessibilityAction(named: Text("Rimuovi solo la copia locale")) { model.requestLocalCopy([node]) }
         } else {
             self

@@ -4,6 +4,9 @@ public struct SelectionSummary: Sendable, Equatable {
     public let ids: [NodeID]
     /// Sum of their sizes: each byte once, since none is inside another.
     public let total: UInt64
+    /// Whether one of them holds a local copy that can be removed (`hasLocalCopy`, #54): the
+    /// selection bar's and the item menu's "Rimuovi … copia locale…".
+    public var hasLocalCopies = false
 }
 
 /// Selection rules (spec §5.6) and the folders the app navigates to for a group of items.
@@ -15,7 +18,8 @@ extension ScanStore {
     /// may be selected inside it.
     public func resolveSelection(_ ids: Set<NodeID>) -> SelectionSummary {
         let kept = topMost(ids.filter { contains($0) && judged($0).level != .protected })
-        return SelectionSummary(ids: kept, total: kept.reduce(0) { $0 + tree.size($1) })
+        return SelectionSummary(ids: kept, total: kept.reduce(0) { $0 + tree.size($1) },
+                                hasLocalCopies: kept.contains { hasLocalCopy($0) })
     }
 
     /// The deepest folder that holds every item of `ids` strictly inside it (the parent, for a single

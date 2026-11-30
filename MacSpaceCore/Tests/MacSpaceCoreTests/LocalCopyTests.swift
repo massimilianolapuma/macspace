@@ -351,3 +351,17 @@ private func documentsSnapshot(_ store: ScanStore, _ fx: Fixture) async throws -
     _ = try await documentsSnapshot(store, fx)
     #expect(calls.count == 2)
 }
+
+/// The selection says whether it holds a removable local copy in the same call that resolves it,
+/// so every re-resolve (refresh, scan end, environment change, Trash) updates it (review I2).
+@Test func resolvedSelectionSaysWhetherItHoldsALocalCopy() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let plain = try await node(store, fx, "other/plain.bin")
+    let big = try await node(store, fx, "Documents/big.bin")
+    #expect(await store.resolveSelection([plain]).hasLocalCopies == false)
+    #expect(await store.resolveSelection([plain, big]).hasLocalCopies == true)
+    _ = await store.evictLocalCopies([big], actions: RecordingDiskActions(trash: "/nonexistent"),
+                                     cloud: allUploaded(fx), openFiles: nothingOpen)
+    #expect(await store.resolveSelection([plain, big]).hasLocalCopies == false)
+}

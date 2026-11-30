@@ -168,14 +168,10 @@ final class ScanModel {
 
     /// Items picked for the Trash, as `ScanStore.resolveSelection` keeps them: top-most, never the
     /// root or protected. Change it with `toggleSelection` and `clearSelection`.
-    var selection: Set<NodeID> = [] {
-        didSet { if selection != oldValue { recheckSelectionLocalCopies() } }
-    }
+    var selection: Set<NodeID> = []
     /// Whether the selection holds a cloud item with local data: the selection bar's and the item
-    /// menu's "Rimuovi … copia locale…" (#54). Recomputed when the selection changes and after a
-    /// removal.
+    /// menu's "Rimuovi … copia locale…" (#54). Set with `selection` by every re-resolve.
     var selectionHasLocalCopies = false
-    @ObservationIgnored var selectionLocalCopyCheck: Task<Void, Never>?
     /// Bytes in `selection`, each counted once.
     var selectionTotal: UInt64 = 0
     /// The items of the suggestion whose header was clicked, outlined wherever they are on screen.
@@ -592,6 +588,7 @@ final class ScanModel {
         selectionWork = nil
         scanSettled = false
         selection = []
+        selectionHasLocalCopies = false
         selectionTotal = 0
         highlighted = []
         resetList()
