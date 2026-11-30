@@ -49,6 +49,9 @@ public actor ScanStore {
     var childOrder: ChildOrderCache?
     /// Bumped whenever cached verdicts are dropped: with `tree.revision`, a `ChildPage`'s revision.
     var verdictEpoch = 0
+    /// Whether iCloud holds each node asked about (`hasLocalCopy`, #54), dropped with the verdicts:
+    /// a refresh asks only about the items it has not asked about since the last change.
+    var ubiquity: [NodeID: Bool] = [:]
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
     /// by hand call it themselves): records the devices the scan was confined to and the
@@ -259,7 +262,8 @@ public actor ScanStore {
             row.safety = verdict.level
             return row
         }
-        return ChildPage(rows: rows, verdicts: verdicts, total: order.count, revision: listRevision)
+        return ChildPage(rows: rows, verdicts: verdicts, total: order.count, revision: listRevision,
+                         localCopies: Set(rows.map(\.id).filter { hasLocalCopy($0) }))
     }
 
     /// Bytes per age bucket below `id`, non-zero entries only.
@@ -339,6 +343,9 @@ public actor ScanStore {
         /// The verdict of every node in `segments`, `tiles`, `biggest` and `breadcrumb`, whose
         /// `safety` is that verdict's level.
         public var verdicts: [NodeID: SafetyVerdict]
+        /// The nodes of `segments`, `tiles` and `biggest` whose local copy can be removed
+        /// (`hasLocalCopy`): the item menu offers "Rimuovi solo la copia locale…" on them (#54).
+        public var localCopies: Set<NodeID> = []
     }
 
     /// Lays out only the chart `chart` asks for, so the other one costs nothing. Each node's
@@ -364,13 +371,15 @@ public actor ScanStore {
         let biggest = rows(childrenOf: center, limit: biggestLimit)
         let crumbs = breadcrumb(to: center)
         var verdicts: [NodeID: SafetyVerdict] = [:]
-        for id in segments.compactMap(\.node) + tiles.compactMap(\.node) + (biggest + crumbs).map(\.id) {
+        let shown = segments.compactMap(\.node) + tiles.compactMap(\.node) + biggest.map(\.id)
+        for id in shown + crumbs.map(\.id) {
             verdicts[id] = judged(id)
         }
+        let localCopies = Set(shown.filter { hasLocalCopy($0) })
         return Snapshot(segments: segments, tiles: tiles, biggest: biggest, childCount: childCount(of: center),
                         revision: listRevision, breadcrumb: crumbs,
                         categoryTotals: categoryTotals(of: center), ageTotals: ageTotals(of: center),
-                        verdicts: verdicts)
+                        verdicts: verdicts, localCopies: localCopies)
     }
 
     struct HardLinkKey: Hashable {
@@ -388,6 +397,8 @@ public struct ChildPage: Sendable {
     public let total: Int
     /// Changes whenever the tree or the verdicts change: pages with the same revision fit together.
     public let revision: Int
+    /// The rows whose local copy can be removed (`ScanStore.hasLocalCopy`, #54).
+    public var localCopies: Set<NodeID> = []
 }
 
 /// `ScanStore.childOrder`: valid while the tree is unchanged (`FileTree.revision`).

@@ -261,3 +261,71 @@ extension ScanStore {
     _ = await store.evictLocalCopies([folder], actions: actions, cloud: allUploaded(fx), openFiles: nothingOpen)
     #expect(try #require(await store.row(duplicate)).size == 0)
 }
+
+// MARK: - #54: items marked for the item menu
+
+private final class CallCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = 0
+    func bump() { lock.lock(); value += 1; lock.unlock() }
+    var count: Int { lock.lock(); defer { lock.unlock() }; return value }
+}
+
+private func names(_ ids: Set<NodeID>, _ store: ScanStore) async -> Set<String> {
+    var result: Set<String> = []
+    for id in ids { if let row = await store.row(id) { result.insert(row.name) } }
+    return result
+}
+
+private func documentsSnapshot(_ store: ScanStore, _ fx: Fixture) async throws -> ScanStore.Snapshot {
+    await store.snapshot(center: try await node(store, fx, "Documents"), chart: .sunburst(depth: 1), biggestLimit: 20)
+}
+
+@Test func snapshotMarksLocalCopies() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    #expect(await names(try await documentsSnapshot(store, fx).localCopies, store) == ["big.bin", "folder"])
+    let other = await store.snapshot(center: try await node(store, fx, "other"), chart: .sunburst(depth: 1), biggestLimit: 20)
+    #expect(other.localCopies.isEmpty)
+}
+
+@Test func pagesMarkLocalCopies() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let page = await store.childPage(of: try await node(store, fx, "Documents"), offset: 0, limit: 10)
+    #expect(await names(page.localCopies, store) == ["big.bin", "folder"])
+}
+
+@Test func notHeldByICloudIsNotMarked() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx, notInICloud: [fx.root.path + "/Documents/big.bin"])
+    #expect(await names(try await documentsSnapshot(store, fx).localCopies, store) == ["folder"])
+}
+
+@Test func evictedItemLosesItsMark() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    _ = try await documentsSnapshot(store, fx)
+    let big = try await node(store, fx, "Documents/big.bin")
+    _ = await store.evictLocalCopies([big], actions: RecordingDiskActions(trash: "/nonexistent"),
+                                     cloud: allUploaded(fx), openFiles: nothingOpen)
+    #expect(await names(try await documentsSnapshot(store, fx).localCopies, store) == ["folder"])
+}
+
+@Test func ubiquityIsAskedOncePerNode() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let calls = CallCounter()
+    await store.setEnvironment(SafetyEnvironment(
+        home: fx.root.path, apps: .empty, runningBundleIDs: [], runningAppPaths: [],
+        syncedHomeFolders: [fx.root.path + "/Documents"], now: UInt32(time(nil)),
+        isWritable: { _ in true }, isUbiquitous: { _ in calls.bump(); return true }))
+    _ = try await documentsSnapshot(store, fx)
+    let first = calls.count
+    #expect(first == 2)   // big.bin and folder
+    _ = try await documentsSnapshot(store, fx)
+    #expect(calls.count == first)
+    await store.invalidateVerdicts()
+    _ = try await documentsSnapshot(store, fx)
+    #expect(calls.count == 2 * first)
+}

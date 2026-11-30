@@ -7,6 +7,7 @@ extension ScanStore {
     public func setEnvironment(_ env: SafetyEnvironment) {
         environment = env
         verdictCache.removeAll()
+        ubiquity.removeAll()
         verdictEpoch &+= 1
     }
 
@@ -14,12 +15,14 @@ extension ScanStore {
     /// `markUnreadable`) already do this; what else moves (write access, the clock) does not.
     public func invalidateVerdicts() {
         verdictCache.removeAll()
+        ubiquity.removeAll()
         verdictEpoch &+= 1
     }
 
     /// Drops cached verdicts after a change to the tree; free while none is cached (scan hot path).
     func dropVerdicts() {
         if !verdictCache.isEmpty { verdictCache.removeAll() }
+        if !ubiquity.isEmpty { ubiquity.removeAll() }
         verdictEpoch &+= 1
     }
 
