@@ -149,6 +149,17 @@ extension View {
         }
     }
 
+    /// "Rimuovi solo la copia locale" (#54) on an item the item menu offers it on, for that item
+    /// alone (none on a merged "altri" element, nil); while the Trash is available.
+    @ViewBuilder
+    func localCopyAction(node: NodeID?, model: ScanModel) -> some View {
+        if let node, model.localCopyIDs.contains(node), model.trashUnavailableReason == nil {
+            accessibilityAction(named: Text("Rimuovi solo la copia locale")) { model.requestLocalCopy([node]) }
+        } else {
+            self
+        }
+    }
+
     /// "Torna su" on the chart itself; registered only while there is a level above.
     @ViewBuilder
     func chartUpAction(enabled: Bool, _ goUp: @escaping () -> Void) -> some View {

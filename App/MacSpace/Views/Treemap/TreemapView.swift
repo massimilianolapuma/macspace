@@ -89,6 +89,7 @@ struct TreemapView: View {
                                          drawnSiblings: model.tiles.count { $0.parent == tile.parent && $0.node != nil })
                     }
                     .previewAction(node: tile.node, kind: tile.kind, flags: tile.flags, model: model)
+                    .localCopyAction(node: tile.node, model: model)
             }
         }
     }

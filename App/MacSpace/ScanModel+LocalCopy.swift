@@ -10,6 +10,29 @@ extension ScanModel {
         return !(await store.localCopies(ids)).isEmpty
     }
 
+    /// Whether the item menu offers "Rimuovi solo la copia locale…" on `node` (#54): with others
+    /// selected it acts on the selection, so whether the selection holds such an item; else
+    /// whether `node` is one.
+    func canRemoveLocalCopy(of node: NodeID) -> Bool {
+        menuTargets(for: node).count > 1 ? selectionHasLocalCopies : localCopyIDs.contains(node)
+    }
+
+    /// Recomputes `selectionHasLocalCopies` for the current selection; the latest call wins.
+    func recheckSelectionLocalCopies() {
+        selectionLocalCopyCheck?.cancel()
+        let ids = selection
+        guard !ids.isEmpty else {
+            if selectionHasLocalCopies { selectionHasLocalCopies = false }
+            return
+        }
+        selectionLocalCopyCheck = Task { [weak self] in
+            guard let self else { return }
+            let has = await hasLocalCopies(ids)
+            guard !Task.isCancelled, selection == ids, selectionHasLocalCopies != has else { return }
+            selectionHasLocalCopies = has
+        }
+    }
+
     /// Opens the local-copy sheet on the cloud items of `ids` (the selection, or a suggestion's
     /// ticks); nothing when none is one, or while the Trash is unavailable (the same reasons).
     func requestLocalCopy(_ ids: [NodeID]) {
@@ -36,6 +59,7 @@ extension ScanModel {
         await refreshViews()
         changeSelection { $0 }
         await selectionWork?.value
+        recheckSelectionLocalCopies()   // a selection may hold the same items, now without data
         await refreshSuggestions()
         return outcome
     }
