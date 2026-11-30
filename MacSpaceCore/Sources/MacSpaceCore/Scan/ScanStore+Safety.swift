@@ -22,7 +22,6 @@ extension ScanStore {
     /// Drops cached verdicts after a change to the tree; free while none is cached (scan hot path).
     func dropVerdicts() {
         if !verdictCache.isEmpty { verdictCache.removeAll() }
-        if !ubiquity.isEmpty { ubiquity.removeAll() }
         verdictEpoch &+= 1
     }
 

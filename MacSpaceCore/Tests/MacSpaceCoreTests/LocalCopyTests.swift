@@ -329,3 +329,25 @@ private func documentsSnapshot(_ store: ScanStore, _ fx: Fixture) async throws -
     _ = try await documentsSnapshot(store, fx)
     #expect(calls.count == 2 * first)
 }
+
+/// A scan inserts entries before every refresh: those tree changes must not make the next
+/// snapshot ask iCloud again about items it already asked about (review I1).
+@Test func ubiquityIsNotAskedAgainWhenTheTreeGrows() async throws {
+    let fx = try cloudFixture(); defer { fx.cleanup() }
+    let store = try await scanned(fx)
+    let calls = CallCounter()
+    await store.setEnvironment(SafetyEnvironment(
+        home: fx.root.path, apps: .empty, runningBundleIDs: [], runningAppPaths: [],
+        syncedHomeFolders: [fx.root.path + "/Documents"], now: UInt32(time(nil)),
+        isWritable: { _ in true }, isUbiquitous: { _ in calls.bump(); return true }))
+    _ = try await documentsSnapshot(store, fx)
+    #expect(calls.count == 2)
+    var info = stat()
+    #expect(stat(fx.root.path, &info) == 0)
+    let other = try await node(store, fx, "other")
+    _ = await store.insert([DirectoryEntry(name: "new.bin", kind: .file, allocatedSize: 4096, device: info.st_dev,
+                                           inode: 0, linkCount: 1, isMountPoint: false, isDataless: false)],
+                           under: other, parentPath: fx.root.path + "/other", boundary: try .forFolder(fx.root.path))
+    _ = try await documentsSnapshot(store, fx)
+    #expect(calls.count == 2)
+}

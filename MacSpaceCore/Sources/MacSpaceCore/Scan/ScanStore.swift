@@ -49,8 +49,11 @@ public actor ScanStore {
     var childOrder: ChildOrderCache?
     /// Bumped whenever cached verdicts are dropped: with `tree.revision`, a `ChildPage`'s revision.
     var verdictEpoch = 0
-    /// Whether iCloud holds each node asked about (`hasLocalCopy`, #54), dropped with the verdicts:
-    /// a refresh asks only about the items it has not asked about since the last change.
+    /// Whether iCloud holds each node asked about (`hasLocalCopy`, #54), so a refresh asks only
+    /// about items it has not asked about. Kept across tree changes (a scan changes the tree before
+    /// every refresh): a node's path never changes, and what an eviction or a removal changes
+    /// (flags, size) is checked anew before this is read. Dropped with the environment and when a
+    /// scan ends (`setEnvironment`, `invalidateVerdicts`).
     var ubiquity: [NodeID: Bool] = [:]
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
