@@ -111,6 +111,9 @@ extension TrashSkip {
         case .changedSinceSearch: String(localized: "Cambiato dopo la ricerca")
         case .lastCopy: String(localized: "Ultima copia rimasta")
         case let .failed(message): String(localized: "Errore: \(message)")
+        case let .moveNotVerified(trashedPath?):
+            String(localized: "Spostamento non verificato: controlla «\((trashedPath as NSString).lastPathComponent)» nel Cestino")
+        case .moveNotVerified(nil): String(localized: "Spostamento non verificato: controlla il Cestino")
         }
     }
 }

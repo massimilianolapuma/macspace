@@ -34,7 +34,25 @@ public enum DirectoryReader {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw DirectoryReadError(errno: errno) }
         defer { close(fd) }
+        var listing = try read(descriptor: fd, includePrivateSize: includePrivateSize)
+        // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
+        // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
+        // when it cannot be examined: a mismatch then refuses (never allows) a move.
+        let base = path.hasSuffix("/") ? path : path + "/"
+        for index in listing.entries.indices where listing.entries[index].isFirmlink {
+            if let real = try? stat(path: base + listing.entries[index].name),
+               real.kind == listing.entries[index].kind {
+                listing.entries[index].resolveFirmlink(to: real)
+            }
+        }
+        return listing
+    }
 
+    /// The entries of the directory open for reading as `fd`, as `read(path:)` lists them, without
+    /// resolving firmlinks (which needs the directory's path).
+    static func read(
+        descriptor fd: Int32, includePrivateSize: Bool = false
+    ) throws(DirectoryReadError) -> DirectoryListing {
         var request = attributeRequest(includeError: true, includePrivateSize: includePrivateSize)
         let options = includePrivateSize ? UInt64(FSOPT_ATTR_CMN_EXTENDED) : 0
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
@@ -55,16 +73,6 @@ public enum DirectoryReader {
             let batch = parseBatch(UnsafeRawBufferPointer(start: buffer, count: bulkBufferSize), count: Int(count))
             listing.entries += batch.entries
             if !batch.complete { listing.isComplete = false }
-        }
-        // A firmlink's entry names the system volume's placeholder (#46): take the identity of the
-        // folder it leads to, the one `stat`, FSEvents and every later check see. Left as listed
-        // when it cannot be examined: a mismatch then refuses (never allows) a move.
-        let base = path.hasSuffix("/") ? path : path + "/"
-        for index in listing.entries.indices where listing.entries[index].isFirmlink {
-            if let real = try? stat(path: base + listing.entries[index].name),
-               real.kind == listing.entries[index].kind {
-                listing.entries[index].resolveFirmlink(to: real)
-            }
         }
         return listing
     }
