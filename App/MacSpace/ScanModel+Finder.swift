@@ -20,7 +20,7 @@ extension ScanModel {
     func revealInFinder(paths: [String]) {
         let shown = ItemMenuRules.revealPaths(paths) { FileManager.default.fileExists(atPath: $0) }
         guard !shown.isEmpty else { return }
-        NSWorkspace.shared.activateFileViewerSelecting(shown.map { URL(filePath: $0) })
+        NSWorkspace.shared.activateFileViewerSelecting(shown.map { URL(fileSystemPath: $0) })
     }
 
     /// Puts the paths of `ids` on the pasteboard, one per line.

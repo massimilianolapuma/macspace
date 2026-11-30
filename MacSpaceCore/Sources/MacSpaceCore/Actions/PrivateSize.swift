@@ -31,7 +31,19 @@ public enum PrivateSize {
     /// `Estimate.isPartial`): the path cannot be examined for another reason (0 bytes), a
     /// subdirectory cannot be read (skipped) or is listed only in part (`DirectoryListing`), or the
     /// calling task is cancelled (the walk stops with the sum so far).
+    ///
+    /// Each folder is read as the one its parent's listing (or `stat`, for `path`) named
+    /// (`DirectoryReader.read(_:)`); one the read finds replaced counts as unreadable. A folder whose
+    /// name is not exact (`DirectoryEntry.nameIsExact`, #66) is not entered, since its path may lead
+    /// to another folder: the estimate is then partial.
     public static func freed(path: String) -> Estimate {
+        freed(path: path) { request throws(DirectoryReadError) in
+            try DirectoryReader.read(request, includePrivateSize: true)
+        }
+    }
+
+    /// `freed(path:)` with `reader` listing each folder, for tests.
+    static func freed(path: String, reader: ListingReader) -> Estimate {
         let root: DirectoryEntry
         do {
             root = try DirectoryReader.stat(path: path, includePrivateSize: true)
@@ -44,7 +56,7 @@ public enum PrivateSize {
 
         var total: UInt64 = 0
         var partial = false
-        var pending = [path]
+        var pending = [DirectoryRequest(path: path, device: root.device, inode: root.inode)]
         while let directory = pending.popLast() {
             if Task.isCancelled {
                 partial = true
@@ -52,7 +64,7 @@ public enum PrivateSize {
             }
             let listing: DirectoryListing
             do {
-                listing = try DirectoryReader.read(path: directory, includePrivateSize: true)
+                listing = try reader(directory)
             } catch .notFound {
                 continue   // gone meanwhile: it frees nothing
             } catch {
@@ -60,10 +72,14 @@ public enum PrivateSize {
                 continue
             }
             if !listing.isComplete { partial = true }
-            let base = directory.hasSuffix("/") ? directory : directory + "/"
+            let base = directory.path.hasSuffix("/") ? directory.path : directory.path + "/"
             for entry in listing.entries where entry.device == root.device && !entry.isMountPoint {
                 if entry.kind == .directory {
-                    pending.append(base + entry.name)
+                    guard entry.nameIsExact else {
+                        partial = true
+                        continue
+                    }
+                    pending.append(DirectoryRequest(path: base + entry.name, device: entry.device, inode: entry.inode))
                 } else {
                     let (sum, overflow) = total.addingReportingOverflow(own(entry))
                     total = overflow ? .max : sum
