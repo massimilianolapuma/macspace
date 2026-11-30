@@ -206,6 +206,108 @@ private func suffix(_ copy: DuplicateCopy, _ fx: Fixture) -> String {
     }
 }
 
+// MARK: - Foreign copies (#62)
+
+/// The system reader, reporting `foreign` paths as another user's files (a test cannot chown).
+struct ForeignReader: FileContentReader {
+    let base = SystemFileContentReader()
+    let foreign: Set<String>
+
+    func attributes(_ path: String) -> FileAttributes? {
+        guard var record = base.attributes(path) else { return nil }
+        if foreign.contains(path) { record.isForeign = true }
+        return record
+    }
+
+    func hash(_ path: String, partial: Bool, expected: FileAttributes,
+              progress: (UInt64) -> Void) throws(ReadFailure) -> [UInt8] {
+        try base.hash(path, partial: partial, expected: expected, progress: progress)
+    }
+}
+
+@Test func foreignOwnerRule() {
+    let me: uid_t = 501
+    func foreign(owner: uid_t = me, fileMode: mode_t = 0o644, parentOwner: uid_t = me,
+                 parentMode: mode_t = 0o755) -> Bool {
+        SystemFileContentReader.isForeign(owner: owner, fileMode: fileMode, parentOwner: parentOwner,
+                                          parentMode: parentMode, user: me)
+    }
+    // The user's own file in their own folder only they can write: not foreign.
+    #expect(!foreign())
+    #expect(!foreign(parentMode: 0o700))
+    // Owned by another user: foreign wherever it is.
+    #expect(foreign(owner: 502))
+    // In a folder another user owns: they can unlink it, or chmod the folder, at any time.
+    #expect(foreign(parentOwner: 502))
+    // Root can already remove anything: a root-owned file or folder is trusted.
+    #expect(!foreign(owner: 0))
+    #expect(!foreign(parentOwner: 0))
+    #expect(!foreign(owner: 0, parentOwner: 0, parentMode: 0o1777))   // e.g. under /Users/Shared
+    // A folder others can write (its group or anyone) lets them replace the file: foreign.
+    #expect(foreign(parentMode: 0o775))
+    #expect(foreign(parentMode: 0o733))   // ~/Public/Drop Box
+    #expect(foreign(parentMode: 0o777))
+    // The sticky bit keeps others from removing or renaming the user's file: not foreign.
+    #expect(!foreign(parentMode: 0o1777))
+    // A file others can write could be truncated once the other copies are gone: foreign.
+    #expect(foreign(fileMode: 0o664))
+    #expect(foreign(fileMode: 0o646))
+    #expect(!foreign(fileMode: 0o600))
+}
+
+@Test func readerMarksSharedFolderForeign() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let data = randomData(10)
+    let own = try fx.write("own/a.bin", data: data)
+    let open = try fx.write("open/a.bin", data: data)
+    let group = try fx.write("group/a.bin", data: data)
+    let sticky = try fx.write("sticky/a.bin", data: data)
+    let writable = try fx.write("own/writable.bin", data: data)
+    chmod(fx.root.path + "/open", 0o777)
+    chmod(fx.root.path + "/group", 0o775)
+    chmod(fx.root.path + "/sticky", 0o1777)
+    chmod(writable.path, 0o666)
+    defer { for name in ["open", "group", "sticky"] { chmod(fx.root.path + "/" + name, 0o755) } }
+
+    let reader = SystemFileContentReader()
+    #expect(reader.attributes(own.path)?.isForeign == false)
+    #expect(reader.attributes(open.path)?.isForeign == true)
+    #expect(reader.attributes(group.path)?.isForeign == true)
+    #expect(reader.attributes(sticky.path)?.isForeign == false)
+    #expect(reader.attributes(writable.path)?.isForeign == true)
+}
+
+/// The owner and modes are read on the inode `getattrlist` read: another file at that path by
+/// then (replaced between the two reads) gives no answer, as a changed file does.
+@Test func foreignnessNeedsTheSameInode() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let file = try fx.write("own/a.bin", data: randomData(10))
+    var info = stat()
+    #expect(lstat(file.path, &info) == 0)
+    #expect(SystemFileContentReader.foreignness(file.path, inode: UInt64(info.st_ino)) == false)
+    #expect(SystemFileContentReader.foreignness(file.path, inode: UInt64(info.st_ino) + 1) == nil)
+    #expect(SystemFileContentReader.foreignness(fx.root.path + "/own/gone.bin", inode: UInt64(info.st_ino)) == nil)
+}
+
+@Test func finderNeverKeepsForeignCopy() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let data = randomData(2_000_000)
+    // By rule B Documents/a.bin would be the original; another user's copy there must not be.
+    let theirs = try fx.write("Documents/a.bin", data: data)
+    try fx.write("Downloads/a.bin", data: data)
+    // A copy in a folder anyone can write, outside Downloads: not the original either.
+    try fx.write("Shared/a.bin", data: data)
+    chmod(fx.root.path + "/Shared", 0o777)
+    defer { chmod(fx.root.path + "/Shared", 0o755) }
+
+    let search = await find(try candidates(fx, ["Documents/a.bin", "Downloads/a.bin", "Shared/a.bin"]), fx,
+                            reader: ForeignReader(foreign: [theirs.path]))
+    let group = try #require(search.groups.first)
+    #expect(suffix(group.original, fx) == "Downloads/a.bin")
+    #expect(group.copies.map { suffix($0, fx) } == ["Downloads/a.bin", "Documents/a.bin", "Shared/a.bin"])
+    #expect(group.copies.filter(\.record.isForeign).count == 2)
+}
+
 // MARK: - Clones and metadata
 
 @Test func clonesShareCloneID() async throws {
@@ -261,15 +363,15 @@ private func suffix(_ copy: DuplicateCopy, _ fx: Fixture) -> String {
 
 // MARK: - Groups
 
-private func record(created: Int64, cloneID: UInt64 = 0, inode: UInt64) -> FileAttributes {
+private func record(created: Int64, cloneID: UInt64 = 0, inode: UInt64, foreign: Bool = false) -> FileAttributes {
     FileAttributes(inode: inode, length: 5_000_000, modifiedSeconds: 0, modifiedNanoseconds: 0, created: created,
-                   cloneID: cloneID == 0 ? inode : cloneID, hasMetadata: false)
+                   cloneID: cloneID == 0 ? inode : cloneID, hasMetadata: false, isForeign: foreign)
 }
 
 private func copy(_ path: String, created: Int64, node: NodeID, level: SafetyLevel = .normal,
-                  inProject: Bool = false) -> DuplicateCopy {
-    DuplicateCopy(node: node, path: path, record: record(created: created, inode: UInt64(node)), level: level,
-                  inProject: inProject)
+                  inProject: Bool = false, foreign: Bool = false) -> DuplicateCopy {
+    DuplicateCopy(node: node, path: path, record: record(created: created, inode: UInt64(node), foreign: foreign),
+                  level: level, inProject: inProject)
 }
 
 private let y2020: Int64 = 1_577_836_800
@@ -305,6 +407,42 @@ private let y2024: Int64 = 1_704_067_200
         copy("/Users/u/Work/Desktop/x", created: y2024, node: 2),
     ], home: home)
     #expect(d.original.path == "/Users/u/Work/Desktop/x")
+}
+
+/// #62: a copy another user owns, or in a folder others can write, never stays as the original,
+/// whatever its place or creation date, and it comes after the user's own copies.
+@Test func originalNeverForeign() {
+    let home = "/Users/u"
+    let a = DuplicateGroup(length: 5_000_000, copies: [
+        copy("/Users/u/Public/Drop Box/x", created: y2020, node: 1, foreign: true),
+        copy("/Users/u/Downloads/x", created: y2024, node: 2),
+    ], home: home)
+    #expect(a.original.path == "/Users/u/Downloads/x")
+
+    let b = DuplicateGroup(length: 5_000_000, copies: [
+        copy("/Users/u/A/x", created: y2020, node: 1, foreign: true),
+        copy("/Users/u/Desktop/x", created: y2024, node: 2),
+        copy("/Users/u/B/x", created: y2021, node: 3),
+        copy("/Users/u/C/x", created: y2020, node: 4, foreign: true),
+    ], home: home)
+    #expect(b.original.path == "/Users/u/B/x")
+    // The user's own copies first, in path order, then the foreign ones, in path order.
+    #expect(b.copies.map(\.path) == ["/Users/u/B/x", "/Users/u/Desktop/x", "/Users/u/A/x", "/Users/u/C/x"])
+
+    // Every copy foreign: rule B still picks one to show first, but the guard keeps them all, so
+    // nothing is ticked and nothing counts as recoverable.
+    let c = DuplicateGroup(length: 5_000_000, copies: [
+        copy("/Users/u/Downloads/x", created: y2020, node: 1, foreign: true),
+        copy("/Users/u/A/x", created: y2024, node: 2, foreign: true),
+    ], home: home)
+    #expect(c.original.path == "/Users/u/A/x")
+    #expect(c.copies.allSatisfy { !c.preselected($0) })
+    #expect(c.recoverable == 0)
+    let search = DuplicateSearch(groups: [a, c], unreadable: 0, wasCancelled: false)
+    #expect(search.recoverable == a.recoverable)
+    // One own copy is enough for the others to be ticked and counted.
+    #expect(a.preselected(a.copies[1]))
+    #expect(a.recoverable == 5_000_000)
 }
 
 @Test func preselectionRules() {
