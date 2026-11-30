@@ -66,10 +66,14 @@ public struct Scanner: Sendable {
         max(1, ProcessInfo.processInfo.activeProcessorCount - 2)
     }
 
+    /// The reader of `init(rootPath:boundary:maxConcurrency:)`: each folder read is checked to be the
+    /// one its parent's listing named (`DirectoryReader.read(_:)`, #66).
+    public static let defaultReader: ListingReader = { request throws(DirectoryReadError) in
+        try DirectoryReader.read(request)
+    }
+
     public init(rootPath: String, boundary: ScanBoundary, maxConcurrency: Int = Scanner.defaultConcurrency) {
-        // Each folder read is checked to be the one its parent's listing named (#66).
-        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency,
-                  listing: { request throws(DirectoryReadError) in try DirectoryReader.read(request) })
+        self.init(rootPath: rootPath, boundary: boundary, maxConcurrency: maxConcurrency, listing: Scanner.defaultReader)
     }
 
     /// With `reader` in place of `DirectoryReader.read`, so tests can return incomplete listings.

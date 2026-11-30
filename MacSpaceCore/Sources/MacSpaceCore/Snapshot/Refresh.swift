@@ -87,9 +87,7 @@ extension SavedScan {
     /// which saved node it is (nil: not in the snapshot), and forgets it once that folder is asked
     /// for, so it holds only the folders still waiting to be read.
     public func listingReader(changed: Set<String>, moved: Set<UInt64> = [],
-                              disk: @escaping ListingReader = { request throws(DirectoryReadError) in
-                                  try DirectoryReader.read(request)
-                              }) -> ListingReader {
+                              disk: @escaping ListingReader = Scanner.defaultReader) -> ListingReader {
         let index = SavedListings(self)
         return { request throws(DirectoryReadError) in
             let waiting = index.take(request.path)

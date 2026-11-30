@@ -227,3 +227,104 @@ private func parse(_ records: [[UInt8]], count: Int, padding: Int = 64) -> (entr
     #expect(try DirectoryReader.read(DirectoryRequest(path: path, device: 0, inode: 0)).entries.map(\.name)
         == ["new.bin"])
 }
+
+/// A replaced folder, as in `readChecksTheFolderIsTheOneRequested`: its old identity, and the folder
+/// now at its path.
+private func replacedFolder(_ fx: Fixture) throws -> (request: DirectoryRequest, now: DirectoryEntry) {
+    try fx.file("a/old.bin", bytes: 1)
+    let path = fx.root.path + "/a"
+    let old = try DirectoryReader.stat(path: path)
+    try FileManager.default.moveItem(atPath: path, toPath: fx.root.path + "/moved")
+    try fx.file("a/new.bin", bytes: 1)
+    let now = try DirectoryReader.stat(path: path)
+    try #require(now.inode != old.inode)
+    return (DirectoryRequest(path: path, device: old.device, inode: old.inode), now)
+}
+
+@Test func volumeWithoutPersistentIDsIsCheckedByDeviceOnly() throws {
+    // sshfs without use_ino, some SMB shares: inode numbers can be reissued while the scan runs, so a
+    // folder read later may carry another one and still be the folder listed. Only the device counts.
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let (request, now) = try replacedFolder(fx)
+    let transient = try DirectoryReader.read(request, persistentIDs: { _, _ in false })
+    #expect(transient.entries.map(\.name) == ["new.bin"])
+    var elsewhere = request
+    elsewhere.device = now.device &+ 1
+    #expect(throws: DirectoryReadError.replaced) { try DirectoryReader.read(elsewhere, persistentIDs: { _, _ in false }) }
+    #expect(throws: DirectoryReadError.replaced) { try DirectoryReader.read(request, persistentIDs: { _, _ in true }) }
+}
+
+@Test func apfsReportsPersistentObjectIDs() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let device = try DirectoryReader.stat(path: fx.root.path).device
+    let fd = open(fx.root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+    try #require(fd >= 0)
+    defer { close(fd) }
+    #expect(DirectoryReader.volumeHasPersistentIDs(device: device, descriptor: fd))
+    // Asked again (now from the cache), the answer is the same.
+    #expect(DirectoryReader.volumeHasPersistentIDs(device: device, descriptor: fd))
+}
+
+@Test func scannerDefaultReaderChecksTheFolderIsTheOneRequested() throws {
+    // The reader the app's scans use (`Scanner(rootPath:boundary:)`) must be the checked one.
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let (request, now) = try replacedFolder(fx)
+    #expect(throws: DirectoryReadError.replaced) { try Scanner.defaultReader(request) }
+    let current = DirectoryRequest(path: request.path, device: now.device, inode: now.inode)
+    #expect(try Scanner.defaultReader(current).entries.map(\.name) == ["new.bin"])
+}
+
+/// A record holding only what the identity check asks for: no name, which `parseRecord` requires.
+private func identityRecord(device: Int32?, inode: UInt64?) -> [UInt8] {
+    var bytes: [UInt8] = []
+    func put<T>(_ value: T) { withUnsafeBytes(of: value) { bytes += $0 } }
+    var common = attrgroup_t(ATTR_CMN_RETURNED_ATTRS)
+    if device != nil { common |= attrgroup_t(ATTR_CMN_DEVID) }
+    if inode != nil { common |= attrgroup_t(ATTR_CMN_FILEID) }
+    put(UInt32(4 + 20 + (device == nil ? 0 : 4) + (inode == nil ? 0 : 8)))
+    put(common)
+    for _ in 0..<4 { put(UInt32(0)) }
+    if let device { put(device) }
+    if let inode { put(inode) }
+    return bytes
+}
+
+@Test func identityIsReadWithoutAName() {
+    func identity(_ record: [UInt8]) -> (device: Int32, inode: UInt64?)? {
+        record.withUnsafeBytes { DirectoryReader.identity(from: $0) }
+    }
+    let both = identity(identityRecord(device: 16_777_232, inode: 123_456_789))
+    #expect(both?.device == 16_777_232 && both?.inode == 123_456_789)
+    let deviceOnly = identity(identityRecord(device: 7, inode: nil))
+    #expect(deviceOnly?.device == 7 && deviceOnly?.inode == nil)
+    #expect(identity(identityRecord(device: nil, inode: 1)) == nil)
+    #expect(identity(Array(identityRecord(device: 7, inode: 1).prefix(30))) == nil)   // cut short
+}
+
+/// One directory record with its mount status (`ATTR_DIR_MOUNTSTATUS`).
+private func directoryRecord(_ name: String, mountStatus: UInt32) -> [UInt8] {
+    var bytes: [UInt8] = []
+    func put(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { bytes += $0 } }
+    let nameBytes = Array(name.utf8) + [0]
+    let fixed = 4 + 20 + 8 + 4 + 4   // length, attribute_set_t, attrreference_t, objtype, mount status
+    let total = (fixed + nameBytes.count + 3) & ~3
+    put(UInt32(total))
+    put(attrgroup_t(ATTR_CMN_NAME) | attrgroup_t(ATTR_CMN_OBJTYPE))
+    put(0); put(attrgroup_t(ATTR_DIR_MOUNTSTATUS)); put(0); put(0)   // volattr, dirattr, fileattr, forkattr
+    put(16)                         // attr_dataoffset: from the reference (offset 24) to the name (40)
+    put(UInt32(nameBytes.count))
+    put(UInt32(VDIR.rawValue))
+    put(mountStatus)
+    bytes += nameBytes
+    bytes += [UInt8](repeating: 0, count: total - bytes.count)
+    return bytes
+}
+
+@Test func mountTriggerIsAMountPoint() {
+    // An autofs trigger or NFSv4 mirror mount: listing it would mount a volume, so it is never descended.
+    let batch = parse([directoryRecord("net", mountStatus: UInt32(DIR_MNTSTATUS_TRIGGER)),
+                       directoryRecord("mnt", mountStatus: UInt32(DIR_MNTSTATUS_MNTPOINT)),
+                       directoryRecord("plain", mountStatus: 0)], count: 3)
+    #expect(batch.entries.map(\.name) == ["net", "mnt", "plain"])
+    #expect(batch.entries.map(\.isMountPoint) == [true, true, false])
+}

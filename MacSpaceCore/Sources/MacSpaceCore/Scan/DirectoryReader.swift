@@ -1,4 +1,5 @@
 import Darwin
+import Synchronization
 
 /// A directory's entries, and whether they are all of them.
 public struct DirectoryListing: Sendable, Equatable {
@@ -20,15 +21,56 @@ public enum DirectoryReader {
     static let bulkBufferSize = 256 * 1024
 
     /// `read(path:includePrivateSize:)` of `request.path`, checked to be the folder `request` names:
-    /// when it carries an identity (a non-zero inode), the opened folder must have its device and
-    /// inode, or the read throws `.replaced` (#66). A path built from a name, or a folder replaced
-    /// since its parent was listed, may lead to another folder, whose contents must not stand for it.
+    /// when it carries an identity (a non-zero inode), the opened folder must be on its device, and
+    /// have its inode where the volume keeps inode numbers (`volumeHasPersistentIDs`), or the read
+    /// throws `.replaced` (#66). A path built from a name, or a folder replaced since its parent was
+    /// listed, may lead to another folder, whose contents must not stand for it.
     public static func read(
         _ request: DirectoryRequest, includePrivateSize: Bool = false
     ) throws(DirectoryReadError) -> DirectoryListing {
-        try read(path: request.path, expected: request.inode == 0 ? nil : (request.device, request.inode),
-                 includePrivateSize: includePrivateSize)
+        try read(request, includePrivateSize: includePrivateSize, persistentIDs: volumeHasPersistentIDs)
     }
+
+    /// `read(_:includePrivateSize:)` with `persistentIDs` saying whether a volume (by device, with a
+    /// descriptor open on it) keeps inode numbers, so tests can stand for one that does not.
+    static func read(
+        _ request: DirectoryRequest, includePrivateSize: Bool = false,
+        persistentIDs: (_ device: Int32, _ descriptor: Int32) -> Bool
+    ) throws(DirectoryReadError) -> DirectoryListing {
+        try read(path: request.path, expected: request.inode == 0 ? nil : (request.device, request.inode),
+                 persistentIDs: persistentIDs, includePrivateSize: includePrivateSize)
+    }
+
+    /// Whether the volume of `device`, on which `fd` is open, keeps an object's inode number for as
+    /// long as the object exists (`VOL_CAP_FMT_PERSISTENTOBJECTIDS`). APFS and HFS+ do; FUSE volumes
+    /// without `use_ino` (sshfs) and some SMB shares do not: they may give an object another number
+    /// once its vnode is reclaimed, so a folder read later in a scan can carry another inode than
+    /// its listing gave and still be that folder. Answers are kept per device (a lock, one entry per
+    /// volume); a volume that cannot be asked counts as without them, and is asked again next time.
+    static func volumeHasPersistentIDs(device: Int32, descriptor fd: Int32) -> Bool {
+        if let known = persistentIDs.withLock({ $0[device] }) { return known }
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS)
+        request.volattr = attrgroup_t(ATTR_VOL_INFO) | attrgroup_t(ATTR_VOL_CAPABILITIES)
+        let size = 4 + MemoryLayout<attribute_set_t>.size + MemoryLayout<vol_capabilities_attr_t>.size
+        let answer: Bool? = withUnsafeTemporaryAllocation(byteCount: size, alignment: 8) { buffer in
+            guard let base = buffer.baseAddress, fgetattrlist(fd, &request, base, size, 0) == 0 else { return nil }
+            var cursor = Cursor(record: UnsafeRawBufferPointer(buffer), offset: MemoryLayout<UInt32>.size)
+            guard let returned = cursor.read(attribute_set_t.self) else { return nil }
+            guard returned.volattr & attrgroup_t(ATTR_VOL_CAPABILITIES) != 0,
+                  let capabilities = cursor.read(vol_capabilities_attr_t.self) else { return false }
+            let bit = UInt32(VOL_CAP_FMT_PERSISTENTOBJECTIDS)
+            // Index VOL_CAPABILITIES_FORMAT (0): the format capabilities, and which of them are known.
+            return capabilities.valid.0 & bit != 0 && capabilities.capabilities.0 & bit != 0
+        }
+        guard let answer else { return false }
+        persistentIDs.withLock { $0[device] = answer }
+        return answer
+    }
+
+    /// `volumeHasPersistentIDs`'s answers, by device.
+    private static let persistentIDs = Mutex<[Int32: Bool]>([:])
 
     /// Lists the entries of the directory at `path` ("." and ".." are never reported).
     /// The listing is complete only when every entry the file system returned was parsed: an entry
@@ -42,15 +84,17 @@ public enum DirectoryReader {
     public static func read(
         path: String, includePrivateSize: Bool = false
     ) throws(DirectoryReadError) -> DirectoryListing {
-        try read(path: path, expected: nil, includePrivateSize: includePrivateSize)
+        try read(path: path, expected: nil, persistentIDs: { _, _ in true }, includePrivateSize: includePrivateSize)
     }
 
     /// `read(path:includePrivateSize:)`, throwing `.replaced` when `expected` (device, inode) is
-    /// given and the folder opened is not that one. The descriptor that is then listed is checked,
-    /// with `fgetattrlist`: the attributes (`ATTR_CMN_DEVID`, `ATTR_CMN_FILEID`) the listing that
-    /// named the folder, and `stat`, report, so they compare alike on every file system.
+    /// given and the folder opened is not that one: on another device, or, where `persistentIDs`
+    /// says the volume keeps inode numbers, with another inode. The descriptor that is then listed
+    /// is checked, with `fgetattrlist`: the attributes (`ATTR_CMN_DEVID`, `ATTR_CMN_FILEID`) the
+    /// listing that named the folder, and `stat`, report, so they compare alike on every file system.
     private static func read(
-        path: String, expected: (device: Int32, inode: UInt64)?, includePrivateSize: Bool
+        path: String, expected: (device: Int32, inode: UInt64)?, persistentIDs: (Int32, Int32) -> Bool,
+        includePrivateSize: Bool
     ) throws(DirectoryReadError) -> DirectoryListing {
         let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { throw DirectoryReadError(errno: errno) }
@@ -58,8 +102,11 @@ public enum DirectoryReader {
         let buffer = UnsafeMutableRawPointer.allocate(byteCount: bulkBufferSize, alignment: 8)
         defer { buffer.deallocate() }
         if let expected {
-            let opened = try describe(descriptor: fd, buffer: buffer, size: bulkBufferSize)
-            guard opened.device == expected.device, opened.inode == expected.inode else { throw .replaced }
+            let opened = try identity(descriptor: fd, buffer: buffer, size: bulkBufferSize)
+            guard opened.device == expected.device else { throw .replaced }
+            if persistentIDs(expected.device, fd) {
+                guard opened.inode == expected.inode else { throw .replaced }
+            }
         }
 
         var request = attributeRequest(includeError: true, includePrivateSize: includePrivateSize)
@@ -147,18 +194,33 @@ public enum DirectoryReader {
         return entry
     }
 
-    /// Describes the object open at `fd`, as `stat(path:)` describes one at a path, using `buffer`
-    /// (`size` bytes, at least 4096) as scratch.
-    private static func describe(
+    /// The device and inode of the object open at `fd` (`ATTR_CMN_DEVID`, `ATTR_CMN_FILEID`, nothing
+    /// else), using `buffer` (`size` bytes) as scratch.
+    private static func identity(
         descriptor fd: Int32, buffer: UnsafeMutableRawPointer, size: Int
-    ) throws(DirectoryReadError) -> DirectoryEntry {
-        var request = attributeRequest(includeError: false, includePrivateSize: false)
+    ) throws(DirectoryReadError) -> (device: Int32, inode: UInt64?) {
+        var request = attrlist()
+        request.bitmapcount = u_short(ATTR_BIT_MAP_COUNT)
+        request.commonattr = attrgroup_t(ATTR_CMN_RETURNED_ATTRS) | attrgroup_t(ATTR_CMN_DEVID)
+            | attrgroup_t(ATTR_CMN_FILEID)
         guard fgetattrlist(fd, &request, buffer, size, 0) == 0 else { throw DirectoryReadError(errno: errno) }
         let length = min(Int(buffer.loadUnaligned(as: UInt32.self)), size)
-        guard let entry = parseRecord(UnsafeRawBufferPointer(start: buffer, count: length)) else {
+        guard let identity = identity(from: UnsafeRawBufferPointer(start: buffer, count: length)) else {
             throw .other(EIO)
         }
-        return entry
+        return identity
+    }
+
+    /// Parses a record of `ATTR_CMN_RETURNED_ATTRS | ATTR_CMN_DEVID | ATTR_CMN_FILEID`: nil when the
+    /// device is missing or the record is cut short; `inode` nil when the volume did not return it.
+    static func identity(from record: UnsafeRawBufferPointer) -> (device: Int32, inode: UInt64?)? {
+        var cursor = Cursor(record: record, offset: MemoryLayout<UInt32>.size)
+        guard let returned = cursor.read(attribute_set_t.self),
+              returned.commonattr & attrgroup_t(ATTR_CMN_DEVID) != 0,
+              let device = cursor.read(dev_t.self) else { return nil }
+        guard returned.commonattr & attrgroup_t(ATTR_CMN_FILEID) != 0 else { return (device, nil) }
+        guard let inode = cursor.read(UInt64.self) else { return nil }
+        return (device, inode)
     }
 
     // MARK: - Attribute buffer
@@ -267,7 +329,7 @@ public enum DirectoryReader {
             device: device,
             inode: inode,
             linkCount: linkCount,
-            isMountPoint: mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT) != 0,
+            isMountPoint: mountStatus & UInt32(DIR_MNTSTATUS_MNTPOINT | DIR_MNTSTATUS_TRIGGER) != 0,
             isDataless: flags & UInt32(SF_DATALESS) != 0,
             modificationTime: modificationTime,
             accessTime: accessTime,

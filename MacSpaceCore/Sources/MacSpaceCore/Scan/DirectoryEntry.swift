@@ -9,6 +9,8 @@ public struct DirectoryEntry: Sendable, Equatable {
     public private(set) var device: Int32
     public private(set) var inode: UInt64
     public let linkCount: UInt32
+    /// A volume is mounted here, or would be on access (an autofs trigger, an NFSv4 mirror mount:
+    /// `DIR_MNTSTATUS_TRIGGER`), so listing it would cross onto another volume (or mount one).
     public let isMountPoint: Bool
     /// Contents live only in the cloud (`SF_DATALESS`); `allocatedSize` reflects the local footprint.
     public let isDataless: Bool
