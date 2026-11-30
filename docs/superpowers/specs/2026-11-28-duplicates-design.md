@@ -177,6 +177,10 @@ The checks run right before each move, in order, so that the copies of one group
 - **A `.git` file also marks a project**, for worktrees and submodules (final review).
 - **The Trash sheet keeps the duplicates groups it opened with,** and refuses to move if the request changed meanwhile. A duplicates move never runs without the guard (final review I1).
 - **Copies' paths are shown from the analysed folder,** or from the home.
+- **A foreign copy is never trusted to stay (#62).** A copy is foreign when another user owns it (`st_uid` is not `geteuid()`), or when its folder can be written by its group or anyone without the sticky bit (e.g. `~/Public/Drop Box`). It is read with the other attributes (`FileAttributes.isForeign`).
+  - It is never the original while a copy of the user's own exists, and it is listed after them. Rule B applies within each kind.
+  - The Trash guard never counts it as the copy that stays, whether it was foreign at the search or is now. A group whose remaining copies are all foreign keeps its last own copy as `.lastCopy`.
+  - Preselection is unchanged: a foreign copy may still go to the Trash while one of the user's own stays.
 
 ## Tests (Core)
 
