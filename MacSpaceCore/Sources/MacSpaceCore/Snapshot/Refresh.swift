@@ -76,11 +76,15 @@ extension SavedScan {
     ///     inode (a folder replaced by another at the same path differs, and only its parent was
     ///     reported changed);
     ///   - was neither unreadable nor unverified (partial, never listed) there;
+    ///   - has a known (non-zero) inode, as has every entry of its saved listing: 0 means "unknown",
+    ///     which the Trash checks skip, so a snapshot never hands one over (#61);
     ///   - is not a directory moved since the snapshot (its inode in `moved`), nor below one: a
     ///     folder moved away, changed and moved back keeps its path and inode (#34).
     /// Everything else is read by `disk`. A saved listing gives each entry as the scan read it:
     /// a hard-link duplicate with its counted link's size, links with `linkCount` 2, a file's last
-    /// use as its modification time.
+    /// use as its modification time. It is marked `isFromSnapshot`: the scan records the folder
+    /// (`ScanStore.savedListings`) and `trash` reads it from disk, since anyone running as the user
+    /// can rewrite the snapshot (#61).
     ///
     /// Folders are found by path: the reader remembers, for every subfolder of a listing it gave,
     /// which saved node it is (nil: not in the snapshot), and forgets it once that folder is asked
@@ -93,8 +97,8 @@ extension SavedScan {
         return { request throws(DirectoryReadError) in
             let waiting = index.take(request.path)
             let forced = waiting.forced || (request.inode != 0 && moved.contains(request.inode))
-            if !forced, !changed.contains(request.path), let node = waiting.node, index.vouches(for: node, request) {
-                let listing = index.listing(of: node)
+            if !forced, !changed.contains(request.path), let node = waiting.node, index.vouches(for: node, request),
+               let listing = index.listing(of: node) {
                 index.remember(children: listing.directories, under: request.path)
                 return listing.listing
             }
@@ -143,11 +147,11 @@ private final class SavedListings: Sendable {
         let i = Int(node)
         let slot = tree.dirSlots[i]
         return slot >= 0 && tree.flags[i].isDisjoint(with: [.unreadable, .removed]) && !unverified.contains(node)
-            && tree.inodes[i] == request.inode && tree.dirDevices[Int(slot)] == request.device
+            && tree.inodes[i] != 0 && tree.inodes[i] == request.inode && tree.dirDevices[Int(slot)] == request.device
     }
 
-    /// `node`'s saved listing, and its subfolders by name.
-    func listing(of node: NodeID) -> (listing: DirectoryListing, directories: [(name: String, id: NodeID)]) {
+    /// `node`'s saved listing, and its subfolders by name; nil when an entry's inode is unknown (0).
+    func listing(of node: NodeID) -> (listing: DirectoryListing, directories: [(name: String, id: NodeID)])? {
         let device = tree.dirDevices[Int(tree.dirSlots[Int(node)])]
         var entries: [DirectoryEntry] = []
         var directories: [(name: String, id: NodeID)] = []
@@ -156,6 +160,7 @@ private final class SavedListings: Sendable {
             let i = Int(child)
             defer { child = tree.nextSiblings[i] }
             guard !tree.flags[i].contains(.removed) else { continue }
+            guard tree.inodes[i] != 0 else { return nil }
             let name = self.name(i)
             let kind = tree.kinds[i]
             let flags = tree.flags[i]
@@ -170,7 +175,7 @@ private final class SavedListings: Sendable {
         }
         // The disk's order, as near as the tree keeps it: oldest first.
         entries.reverse()
-        return (DirectoryListing(entries: entries, isComplete: true), directories)
+        return (DirectoryListing(entries: entries, isComplete: true, isFromSnapshot: true), directories)
     }
 
     /// Remembers the saved subfolders of a saved listing.

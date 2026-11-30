@@ -61,7 +61,10 @@ extension ScanStore {
     ///    another device) → `.containsUnverified`. The change history (`history`, one query per
     ///    call, from the baseline `markScanStarted` recorded) names the folders to list again;
     ///    without a baseline, or when it cannot vouch for a folder (dropped events, another volume
-    ///    database), the folder's whole content on disk is read. New plain content moves along with
+    ///    database), the folder's whole content on disk is read. So is every folder at or below it
+    ///    whose listing a refresh took from a saved scan (`savedListings`): a snapshot file can be
+    ///    rewritten by any process of the user, so it never stands in for the disk here (#61).
+    ///    New plain content moves along with
     ///    the folder, as in the Finder. All of it within `contentBudget` per call (10 s): items not
     ///    judged by then → `.containsUnverified`;
     /// 9. `moveToTrash` throws → `.failed(error.localizedDescription)`.

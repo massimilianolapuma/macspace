@@ -3,7 +3,9 @@ import Foundation
 /// Step 8 of `trash`: contents added to a folder after the scan (S4). The change history says which
 /// folders changed since the scan started; those are listed again and what is new in them is read
 /// from disk and judged with the scan's own classification and `SafetyRules`. When the history
-/// cannot say, the folder's whole content on disk is read and judged.
+/// cannot say, the folder's whole content on disk is read and judged. So is every folder a refresh
+/// listed from a saved scan (`savedListings`): the snapshot file is only as trustworthy as the
+/// least trusted process of the user, so its listings never decide what may go (#61).
 extension ScanStore {
     /// What changed in each folder among `items` since the scan started, from one history query.
     /// Every folder that is not removed gets an answer: `.untrusted` without a baseline (a store
@@ -28,10 +30,15 @@ extension ScanStore {
 
     /// Why the folder `id` at `path` may not go because of what was added to it since the scan, or
     /// nil. `changes` is what the history says (nil: nothing known, as `.untrusted`). Content on a
-    /// device outside `devices`, or past `deadline`, is `.containsUnverified`.
+    /// device outside `devices`, or past `deadline`, is `.containsUnverified`. A folder listed from
+    /// a saved scan (`savedListings`) at or below the item is judged on disk, whole, whatever the
+    /// history says (#61): the item itself first, at once.
     func contentBlocker(_ id: NodeID, path: String, changes: PathChanges?, devices: Set<Int32>,
                         deadline: ContinuousClock.Instant) -> TrashSkip? {
         guard ContinuousClock.now < deadline else { return .containsUnverified }
+        // Its listing came from the snapshot: everything below it is read from disk (which also
+        // covers whatever the history names below it).
+        if savedListings.contains(id) { return wholeFolderBlocker(id, devices: devices, deadline: deadline) }
         guard case let .folders(folders, moved) = changes ?? .untrusted else {
             // The whole folder, as new content; the folder itself was judged by step 3.
             return walk(path, context: tree.context(id), flags: tree.flags(id), devices: devices, deadline: deadline)
@@ -55,24 +62,47 @@ extension ScanStore {
             }
         }
         // A folder moved away and back keeps its path and inode: only its inode says its contents
-        // may have changed (#34). Each such folder at or below the item is judged on disk, whole.
-        guard !moved.isEmpty else { return nil }
-        guard let movedFolders = movedFolders(in: id, withInodeIn: moved, deadline: deadline) else {
+        // may have changed (#34). A folder a refresh listed from the snapshot says only what the
+        // file says (#61). Each such folder at or below the item is judged on disk, whole.
+        guard !moved.isEmpty || !savedListings.isEmpty else { return nil }
+        let suspect = { (node: NodeID) -> Bool in
+            let inode = self.tree.inode(node)
+            return (inode != 0 && moved.contains(inode)) || self.savedListings.contains(node)
+        }
+        guard let suspects = outermostFolders(in: id, where: suspect, deadline: deadline) else {
             return .containsUnverified
         }
-        for node in movedFolders {
-            if let reason = walk(tree.path(of: node), context: tree.context(node), flags: tree.flags(node),
-                                 devices: devices, deadline: deadline) {
-                return reason
-            }
+        for node in suspects {
+            if let reason = wholeFolderBlocker(node, devices: devices, deadline: deadline) { return reason }
         }
         return nil
     }
 
-    /// The directories at or below `id` (itself included) whose inode is known (non-zero) and in
-    /// `inodes`, outermost first; nil when `deadline` passes while looking.
-    private func movedFolders(in id: NodeID, withInodeIn inodes: Set<UInt64>,
-                              deadline: ContinuousClock.Instant) -> [NodeID]? {
+    /// The folder `id`, judged on disk as a whole: still a folder whose contents can be seen (not
+    /// dataless, not a mount point, on a scanned device; the tree's flags may come from a snapshot),
+    /// and everything below it read and judged (`walk`). Gone is fine.
+    private func wholeFolderBlocker(_ id: NodeID, devices: Set<Int32>, deadline: ContinuousClock.Instant)
+        -> TrashSkip? {
+        let path = tree.path(of: id)
+        let entry: DirectoryEntry
+        do {
+            entry = try DirectoryReader.stat(path: path)
+        } catch .notFound {
+            return nil
+        } catch {
+            return .containsUnverified
+        }
+        if entry.kind != .directory || entry.isDataless || entry.isMountPoint || !devices.contains(entry.device) {
+            return .containsUnverified
+        }
+        return walk(path, context: tree.context(id), flags: tree.flags(id), devices: devices, deadline: deadline)
+    }
+
+    /// The directories at or below `id` (itself included) for which `matches` holds, outermost
+    /// first (what is below a match is not looked at: it is walked with it); nil when `deadline`
+    /// passes while looking.
+    private func outermostFolders(in id: NodeID, where matches: (NodeID) -> Bool,
+                                  deadline: ContinuousClock.Instant) -> [NodeID]? {
         var found: [NodeID] = []
         var stack = [id]
         var visited = 0
@@ -80,8 +110,7 @@ extension ScanStore {
             visited += 1
             if visited % 4096 == 0, ContinuousClock.now >= deadline { return nil }
             guard tree.kind(node) == .directory, !tree.flags(node).contains(.removed) else { continue }
-            let inode = tree.inode(node)
-            if inode != 0, inodes.contains(inode) {
+            if matches(node) {
                 // Walked whole from here: what is below needs no walk of its own.
                 found.append(node)
                 continue

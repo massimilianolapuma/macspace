@@ -269,3 +269,101 @@ private final class RecordingHistory: ChangeHistory, @unchecked Sendable {
     #expect(plan(saved, history: FakeChangeHistory(answer: .folders(["/x"], moved: [5])))
             == .incremental(changed: ["/x"], moved: [5]))
 }
+
+// MARK: - Forged snapshots (#61)
+
+/// `saved` as code running as the same user could rewrite it: the folder at `path` left out of
+/// its parent's listing (unlinked from the sibling list, as if never there), checksum recomputed.
+private func forged(_ saved: SavedScan, dropping path: String) async throws -> SavedScan {
+    let restored = ScanStore(saved: saved, history: FakeChangeHistory())
+    let x = try #require(await restored.node(atPath: path))
+    var forged = saved
+    let parent = Int(forged.tree.parents[Int(x)])
+    if forged.tree.firstChildren[parent] == x {
+        forged.tree.firstChildren[parent] = forged.tree.nextSiblings[Int(x)]
+    } else {
+        let previous = try #require(forged.tree.nextSiblings.firstIndex(of: x))
+        forged.tree.nextSiblings[previous] = forged.tree.nextSiblings[Int(x)]
+    }
+    return try SavedScan(decoding: forged.encoded())
+}
+
+/// The trash call of these tests: nothing open, no packages, the real mount table.
+private func trash(_ store: ScanStore, _ ids: Set<NodeID>, into bin: Fixture) async -> (TrashOutcome, [String]) {
+    let actions = RecordingDiskActions(trash: bin.root.path)
+    let outcome = await store.trash(ids, actions: actions, packages: FakePackageProbe(packages: []),
+                                    openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: nil,
+                                    mountPoints: MountTable.current)
+    return (outcome, actions.moved)
+}
+
+@Test func forgedSnapshotCannotHideProtectedContentFromTrash() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    try fx.file("a/sub/X.photoslibrary/x", bytes: 100)
+    let honest = await save(try await scannedStore(fx), fx)
+    let saved = try await forged(honest, dropping: fx.root.path + "/a/sub/X.photoslibrary")
+    // Nothing changed on disk since: every listing comes from the (forged) snapshot, and the
+    // history names no folder changed after the refresh either.
+    let (store, read) = try await refresh(fx, saved, changed: [])
+    #expect(read.isEmpty)
+    #expect(await store.node(atPath: fx.root.path + "/a/sub/X.photoslibrary") == nil)
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let sub = try #require(await store.node(atPath: fx.root.path + "/a/sub"))
+    // The folder holding the hidden library, and a folder above it.
+    let shown = await store.trashPreview([sub], packages: FakePackageProbe(packages: []),
+                                         openFiles: { OpenFileSet(paths: []) }, expectedVerdicts: nil,
+                                         mountPoints: MountTable.current)
+    #expect(shown == [sub: .containsProtected(.photosLibrary)])
+    let (outcome, moved) = await trash(store, [a], into: bin)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(moved.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: fx.root.path + "/a/sub/X.photoslibrary/x"))
+}
+
+@Test func forgedListingBelowAFolderReadFromDiskIsWalked() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("a/new.txt", bytes: 10)
+    try fx.file("a/sub/X.photoslibrary/x", bytes: 100)
+    let honest = await save(try await scannedStore(fx), fx)
+    let saved = try await forged(honest, dropping: fx.root.path + "/a/sub/X.photoslibrary")
+    // `a` changed (read from disk); `sub` below it did not (its forged listing is served).
+    let (store, read) = try await refresh(fx, saved, changed: ["a"])
+    #expect(read == ["a"])
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let (outcome, moved) = await trash(store, [a], into: bin)
+    #expect(outcome.skipped.map(\.reason) == [.containsProtected(.photosLibrary)])
+    #expect(moved.isEmpty)
+}
+
+@Test func trashAfterAnHonestRefreshStillMoves() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    try fx.file("a/sub/deeper/old.txt", bytes: 100)
+    let saved = await save(try await scannedStore(fx), fx)
+    let (store, _) = try await refresh(fx, saved, changed: [])
+    await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
+    let a = try #require(await store.node(atPath: fx.root.path + "/a"))
+    let (outcome, moved) = await trash(store, [a], into: bin)
+    #expect(outcome.skipped.isEmpty)
+    #expect(moved == [fx.root.path + "/a"])
+}
+
+@Test func savedListingWithAnUnknownInodeIsReadFromDisk() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/sub/old.txt", bytes: 100)
+    try fx.file("b/other.txt", bytes: 100)
+    var saved = await save(try await scannedStore(fx), fx)
+    let restored = ScanStore(saved: saved, history: FakeChangeHistory())
+    let a = try #require(await restored.node(atPath: fx.root.path + "/a"))
+    // Inode 0 means "unknown", which the identity checks skip: a snapshot never vouches with one.
+    saved.tree.inodes[Int(a)] = 0
+    saved = try SavedScan(decoding: saved.encoded())
+    let (_, read) = try await refresh(fx, saved, changed: [])
+    // The root's saved listing names `a` with inode 0: the root is read from disk, `a` with it.
+    #expect(read == ["", "a"])
+}

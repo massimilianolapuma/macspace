@@ -44,6 +44,11 @@ public actor ScanStore {
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
     /// out).
     var unverifiedDirectories: Set<NodeID> = []
+    /// Directories whose listing a refresh took from a saved scan (`SavedScan.listingReader`), not
+    /// from disk: what they hold is only what the snapshot file says, and any process of the user
+    /// can rewrite that file (#61). `trash` reads each of them, and everything below it, from disk
+    /// (step 8), so a forged listing never stands in for the disk where a Trash decision depends on it.
+    var savedListings: Set<NodeID> = []
     /// One folder's children in `children(of:)` order, for `childPage` (#55): sorted once per folder
     /// state, so the list's later pages cost no new sort.
     var childOrder: ChildOrderCache?
@@ -51,13 +56,15 @@ public actor ScanStore {
     var verdictEpoch = 0
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
-    /// by hand call it themselves): records the devices the scan was confined to and the
-    /// directories whose contents it did not fully list (added to those `insert` did not descend),
-    /// and allows `trash`.
-    public func markScanFinished(allowedDevices: Set<Int32> = [], unverifiedDirectories: [NodeID] = []) {
+    /// by hand call it themselves): records the devices the scan was confined to, the
+    /// directories whose contents it did not fully list (added to those `insert` did not descend)
+    /// and those it listed from a saved scan (`savedListings`), and allows `trash`.
+    public func markScanFinished(allowedDevices: Set<Int32> = [], unverifiedDirectories: [NodeID] = [],
+                                 savedListings: [NodeID] = []) {
         scanFinished = true
         scanDevices = allowedDevices
         self.unverifiedDirectories.formUnion(unverifiedDirectories)
+        self.savedListings.formUnion(savedListings)
     }
 
     /// Called by `Scanner.scan(into:)` before it reads anything: records the scan root's inode
