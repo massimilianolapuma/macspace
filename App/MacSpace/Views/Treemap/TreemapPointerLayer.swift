@@ -82,7 +82,10 @@ struct TreemapPointerLayer: View {
         Perf.interval("treemap updateHover") {
             let tile = motion.hitTest(pointer, canvas: canvas, at: .now)
             mapHoveredID = tile?.id
-            let menu: ChartMenuTarget = tile.flatMap { tile in tile.node.map { .node($0, hasChildren: tile.hasChildren) } }
+            let menu: ChartMenuTarget = tile.flatMap { tile in tile.node.map {
+                .node($0, hasChildren: tile.hasChildren,
+                      preview: PreviewRules.availability(kind: tile.kind, flags: tile.flags))
+            } }
                 ?? .nothing
             updateMenuTarget(.hovered(menu))
             if model.hoveredTile != tile { model.hoveredTile = tile }

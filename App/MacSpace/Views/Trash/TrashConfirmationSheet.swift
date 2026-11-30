@@ -128,6 +128,11 @@ struct TrashConfirmationSheet: View {
 
     // MARK: Content
 
+    /// Quick Look on `candidate`, its arrows moving between the sheet's items it can show.
+    private func quickLook(_ candidate: TrashCandidate, among candidates: [TrashCandidate]) {
+        model.preview(paths: candidates.filter { $0.preview == .available }.map(\.path), clicked: candidate.path)
+    }
+
     private func confirmation(_ candidates: [TrashCandidate]) -> some View {
         let included = included(of: candidates)
         return VStack(alignment: .leading, spacing: 0) {
@@ -144,6 +149,11 @@ struct TrashConfirmationSheet: View {
                                       isWithdrawn: withdrawn[candidate.id] != nil,
                                       isUpdated: updated.contains(candidate.id),
                                       freed: freed[candidate.id].flatMap { $0.isPartial ? nil : $0.bytes })
+                        // "Anteprima" (#52): reads nothing the checks use, changes nothing the move uses.
+                        .previewAction(candidate.preview) { quickLook(candidate, among: candidates) }
+                        .contextMenu {
+                            PreviewMenuItem(availability: candidate.preview) { quickLook(candidate, among: candidates) }
+                        }
                 }
             }
             .padding(.vertical, 4)

@@ -209,3 +209,13 @@ func randomTreeTilesAreFiniteNonNegativeAndNested(width: Double, height: Double)
                                           style: .init(maxTiles: .max))
     #expect(Set(unlimited.filter { $0.depth == 2 }.map(\.parent)).count == 10)
 }
+
+@Test func tilesCarryNodeKind() throws {
+    let t = FileTree(rootName: "r", rootPath: "/r")
+    let d = t.addChild(of: 0, name: "d", kind: .directory, allocatedSize: 0)
+    t.addChild(of: d, name: "a", kind: .file, allocatedSize: 100)
+    let f = t.addChild(of: 0, name: "c", kind: .file, allocatedSize: 100)
+    let tiles = TreemapLayout.compute(tree: t, center: 0, width: 400, height: 300)
+    #expect(try #require(tiles.first { $0.node == d }).kind == .directory)
+    #expect(try #require(tiles.first { $0.node == f }).kind == .file)
+}

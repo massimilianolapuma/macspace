@@ -141,6 +141,7 @@ private struct BiggestRow: View {
 
     /// Read here, per row, so a hover change re-evaluates the rows only, not the list.
     private var highlighted: Bool { lit || model.hoveredNode == row.id }
+    private var preview: PreviewAvailability { PreviewRules.availability(kind: row.kind, flags: row.flags) }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -162,7 +163,8 @@ private struct BiggestRow: View {
         .accessibilityValue(Text(verbatim: spokenValue))
         .selectionAction(node: row.id, model: model)
         .finderActions(node: row.id, model: model)
-        .contextMenu { NodeContextMenu(model: model, node: row.id, hasChildren: canOpen) }
+        .previewAction(preview) { model.preview([row.id], clicked: row.id) }
+        .contextMenu { NodeContextMenu(model: model, node: row.id, hasChildren: canOpen, preview: preview) }
     }
 
     private var verdict: SafetyVerdict? { model.verdicts[row.id] }

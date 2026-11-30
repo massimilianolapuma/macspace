@@ -20,14 +20,18 @@ public struct SuggestionItem: Sendable, Hashable, Identifiable {
     public let verdict: SafetyVerdict
     /// Only `.safe` items start selected.
     public let preselected: Bool
+    /// Whether its "Anteprima" is offered (#52): hidden for folders and packages.
+    public let preview: PreviewAvailability
 
-    public init(id: NodeID, name: String, path: String, size: UInt64, verdict: SafetyVerdict) {
+    public init(id: NodeID, name: String, path: String, size: UInt64, verdict: SafetyVerdict,
+                preview: PreviewAvailability = .available) {
         self.id = id
         self.name = name
         self.path = path
         self.size = size
         self.verdict = verdict
         preselected = verdict.level == .safe
+        self.preview = preview
     }
 }
 

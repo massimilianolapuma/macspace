@@ -114,6 +114,7 @@ struct SunburstView: View {
                         model.showMerged(parent: segment.parent,
                                          drawnSiblings: model.segments.count { $0.parent == segment.parent && $0.node != nil })
                     }
+                    .previewAction(node: segment.node, kind: segment.kind, flags: segment.flags, model: model)
             }
         }
     }

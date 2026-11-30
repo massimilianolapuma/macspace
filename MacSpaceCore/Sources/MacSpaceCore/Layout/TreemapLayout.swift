@@ -20,6 +20,8 @@ public struct TreemapTile: Sendable, Hashable, Identifiable {
     /// Number of merged siblings; > 0 only for "altri".
     public var otherCount: Int
     public var flags: NodeFlags
+    /// The node's kind; `.file` for "altri".
+    public var kind: NodeKind
     /// Whether the node has children to drill into; always false for "altri".
     public var hasChildren: Bool
     /// The node's dominant category; `.other` for "altri".
@@ -37,7 +39,7 @@ public struct TreemapTile: Sendable, Hashable, Identifiable {
 
     public init(id: String, node: NodeID?, parent: NodeID, depth: Int, x: Double, y: Double,
                 width: Double, height: Double, size: UInt64, name: String, otherCount: Int,
-                flags: NodeFlags = [], hasChildren: Bool = false, category: FileCategory = .other,
+                flags: NodeFlags = [], kind: NodeKind = .file, hasChildren: Bool = false, category: FileCategory = .other,
                 lastUsed: UInt32 = 0, ageBucket: AgeBucket = .unknown, hasHeader: Bool = false,
                 safety: SafetyLevel = .normal) {
         self.id = id
@@ -52,6 +54,7 @@ public struct TreemapTile: Sendable, Hashable, Identifiable {
         self.name = name
         self.otherCount = otherCount
         self.flags = flags
+        self.kind = kind
         self.hasChildren = hasChildren
         self.category = category
         self.lastUsed = lastUsed
@@ -238,7 +241,7 @@ public enum TreemapLayout {
                     && rect.height >= style.headerMinHeight
                 result.append(TreemapTile(id: "\(child)", node: child, parent: parent, depth: level,
                                           x: rect.x, y: rect.y, width: rect.width, height: rect.height,
-                                          size: row.size, name: row.name, otherCount: 0, flags: row.flags,
+                                          size: row.size, name: row.name, otherCount: 0, flags: row.flags, kind: row.kind,
                                           hasChildren: row.hasChildren, category: row.category,
                                           lastUsed: row.lastUsed, ageBucket: row.ageBucket, hasHeader: hasHeader))
                 guard subdivide else { continue }

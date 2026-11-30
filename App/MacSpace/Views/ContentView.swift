@@ -1,5 +1,6 @@
 import AppKit
 import MacSpaceCore
+import QuickLook
 import SwiftUI
 
 struct ContentView: View {
@@ -67,6 +68,7 @@ struct ContentView: View {
             .focusedSceneValue(\.goUp, canGoUp ? GoUpAction(model: model) : nil)
             .focusedSceneValue(\.fullScan, canFullScan ? FullScanAction(model: model, safety: safety, target: target) : nil)
             .focusedSceneValue(\.revealInFinder, canReveal ? RevealAction(model: model) : nil)
+            .modifier(QuickLookPanel(model: model, enabled: canReveal))
             .background {
                 // ⌘[ also goes up a level, as in Finder (⌘↑ is "Vai › Cartella superiore").
                 Button { model.goUp() } label: { EmptyView() }
@@ -765,5 +767,18 @@ struct WaitSlot: View {
             }
         }
         .frame(width: Self.size, height: Self.size)
+    }
+}
+
+/// "Anteprima" (#52): the standard Quick Look panel, its arrows moving between the items, and
+/// "Archivio › Anteprima" published while the selection is not empty and `enabled`.
+private struct QuickLookPanel: ViewModifier {
+    @Bindable var model: ScanModel
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .focusedSceneValue(\.preview, enabled && !model.selection.isEmpty ? PreviewAction(model: model) : nil)
+            .quickLookPreview($model.previewShown, in: model.previewItems)
     }
 }

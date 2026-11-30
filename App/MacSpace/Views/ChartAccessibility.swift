@@ -132,6 +132,23 @@ extension View {
         }
     }
 
+    /// "Anteprima" (#52), only when it can be shown (not for folders, packages, cloud-only files).
+    @ViewBuilder
+    func previewAction(_ availability: PreviewAvailability, _ open: @escaping () -> Void) -> some View {
+        if availability == .available { accessibilityAction(named: Text("Anteprima"), open) } else { self }
+    }
+
+    /// `previewAction` on a segment or tile (none on a merged "altri" element, nil), on that element
+    /// alone.
+    @ViewBuilder
+    func previewAction(node: NodeID?, kind: NodeKind, flags: NodeFlags, model: ScanModel) -> some View {
+        if let node {
+            previewAction(PreviewRules.availability(kind: kind, flags: flags)) { model.preview([node], clicked: node) }
+        } else {
+            self
+        }
+    }
+
     /// "Torna su" on the chart itself; registered only while there is a level above.
     @ViewBuilder
     func chartUpAction(enabled: Bool, _ goUp: @escaping () -> Void) -> some View {

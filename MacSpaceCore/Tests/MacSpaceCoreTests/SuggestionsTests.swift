@@ -100,3 +100,13 @@ private func age(_ url: URL, years: Int) {
         $0.verdict == SafetyVerdict(level: .caution, reason: .vendorLeftover, owner: "Spotify") && !$0.preselected
     })
 }
+
+@Test func suggestionItemsCarryPreview() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("Library/Caches/com.spotify.client/a", bytes: 2_000_000)
+    try fx.file("Downloads/A.dmg", bytes: 4_000_000)
+    let store = try await scanned(fx)
+    let items = await store.suggestions().flatMap(\.items)
+    #expect(items.first { $0.name == "com.spotify.client" }?.preview == .hidden)
+    #expect(items.first { $0.name == "A.dmg" }?.preview == .available)
+}

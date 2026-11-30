@@ -18,9 +18,13 @@ struct TrashCandidate: Identifiable, Sendable {
     let name: String
     let path: String
     let kind: NodeKind
+    let flags: NodeFlags
     let size: UInt64
     /// As shown; replaced when a refresh finds another one.
     var verdict: SafetyVerdict
+
+    /// Its "Anteprima" (#52), from the sheet's rows.
+    var preview: PreviewAvailability { PreviewRules.availability(kind: kind, flags: flags) }
 }
 
 /// What the store says about the sheet's items right now (`ScanModel.trashVerdicts`).
@@ -75,7 +79,7 @@ extension ScanModel {
         for id in resolved.ids {
             guard let row = await store.row(id), let path = await store.path(of: id),
                   let verdict = await store.verdict(id), verdict.level.isTrashable else { continue }
-            candidates.append(TrashCandidate(id: id, name: row.name, path: path, kind: row.kind, size: row.size,
+            candidates.append(TrashCandidate(id: id, name: row.name, path: path, kind: row.kind, flags: row.flags, size: row.size,
                                              verdict: verdict))
         }
         guard store === self.store else { return [] }
