@@ -186,6 +186,14 @@ import Testing
         let nfd = [Event(path: "/private/v/Cafe\u{301}/x", flags: 0)]
         #expect(SystemChangeHistory.changes(at: "/v/Caf\u{e9}", real: "/private/v/Caf\u{e9}", in: nfd) == .untrusted)
     }
+
+    /// The startup disk's root is `/`: the folders below it keep their own spelling, not `//Users/...`,
+    /// or the refresh never finds them changed (#76).
+    @Test func foldersBelowTheRootAreSpelledOnce() {
+        let events = [Event(path: "/Users/a/cache", flags: 0), Event(path: "/", flags: 0)]
+        #expect(SystemChangeHistory.changes(at: "/", real: "/", in: events)
+            == .folders(["/Users/a/cache", "/"]))
+    }
 }
 
 /// Records what the real history answered, to prove a move was judged through it.

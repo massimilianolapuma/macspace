@@ -153,7 +153,8 @@ public struct SystemChangeHistory: ChangeHistory {
             if event.flags & globalFlags != 0 { return .untrusted }
             if let suffix = Self.suffix(of: event.path, under: real) {
                 if event.flags & untrustedFlags != 0 { return .untrusted }
-                folders.insert(path + suffix)
+                // Below the root `/`, the suffix is the whole path already (#76).
+                folders.insert(path == "/" && !suffix.isEmpty ? suffix : path + suffix)
                 if let inode = event.inode, inode != 0 { moved.insert(inode) }
                 continue
             }
