@@ -177,10 +177,23 @@ The checks run right before each move, in order, so that the copies of one group
 - **A `.git` file also marks a project**, for worktrees and submodules (final review).
 - **The Trash sheet keeps the duplicates groups it opened with,** and refuses to move if the request changed meanwhile. A duplicates move never runs without the guard (final review I1).
 - **Copies' paths are shown from the analysed folder,** or from the home.
-- **A foreign copy is never trusted to stay (#62).** A copy is foreign when another user owns it (`st_uid` is not `geteuid()`), or when its folder can be written by its group or anyone without the sticky bit (e.g. `~/Public/Drop Box`). It is read with the other attributes (`FileAttributes.isForeign`).
+- **A foreign copy is never trusted to stay (#62).** A copy is foreign when another user could remove, replace or truncate it (`FileAttributes.isForeign`, read with the other attributes):
+  - the file's owner (`st_uid`) is neither the user (`geteuid()`) nor root;
+  - its folder's owner is neither the user nor root, since a folder's owner can unlink any entry, or chmod the folder, at any time;
+  - its folder can be written by its group or anyone without the sticky bit (e.g. `~/Public/Drop Box`);
+  - the file itself can be written by its group or anyone.
+
+  Root is trusted: it can already remove any of the user's copies, and distrusting it would only block real cases (a pkg in `~/Downloads` and a root-owned copy under `/Library`).
+
+  The owner and modes are read through the folder's descriptor (`open` with `O_DIRECTORY | O_NOFOLLOW`, `fstat`, `fstatat`), on the inode `getattrlist` read; a file replaced in between drops out as changed. A folder that cannot be opened counts as open to others.
+
+  How a foreign copy is handled:
   - It is never the original while a copy of the user's own exists, and it is listed after them. Rule B applies within each kind.
   - The Trash guard never counts it as the copy that stays, whether it was foreign at the search or is now. A group whose remaining copies are all foreign keeps its last own copy as `.lastCopy`.
-  - Preselection is unchanged: a foreign copy may still go to the Trash while one of the user's own stays.
+  - Otherwise preselection is unchanged: a foreign copy may still go to the Trash while one of the user's own stays.
+  - A group of foreign copies only has nothing ticked and recovers nothing, since the guard keeps them all.
+
+  **Known limit: volumes with "Ignore ownership" (`MNT_IGNORE_OWNERSHIP`)**, typical for external drives. On them, every file and folder reports the mount's owner, usually the user, so a copy another local user wrote there is not detected as foreign, and only the mode rules apply. This is left as is on purpose. The ownership facts on such a volume carry no information. Treating every copy on it as foreign would make duplicates on external drives never movable. Writing to such a drive also needs physical access or a share, which is outside the local-user attack #62 closes.
 
 ## Tests (Core)
 
