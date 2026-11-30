@@ -65,9 +65,10 @@ struct BiggestListView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     let rows = model.shownRows
-                    ForEach(rows) { row in
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         BiggestRow(model: model, row: row, total: model.breadcrumb.last?.size ?? 0,
                                    colorMode: colorMode,
+                                   lit: model.mergedFrom.map { index >= $0 } ?? false,
                                    hover: { hover(row, $0) },
                                    open: { model.drill(into: row.id) })
                             .id(row.id)
@@ -77,6 +78,13 @@ struct BiggestListView: View {
                 }
                 .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
                 .padding(.bottom, WindowLayout.gap)
+                .animation(.easeOut(duration: 0.4), value: model.mergedFrom)
+            }
+            // A clicked "altri" (#55): its first item at the top.
+            .onChange(of: model.listScrollTarget) { _, target in
+                guard let target else { return }
+                withAnimation { proxy.scrollTo(target, anchor: .top) }
+                model.listScrollTarget = nil
             }
         }
     }
@@ -120,6 +128,8 @@ private struct BiggestRow: View {
     let row: NodeRow
     let total: UInt64
     let colorMode: ColorMode
+    /// Lit for a moment: one of the items a clicked "altri" stood for (#55).
+    var lit = false
     let hover: (Bool) -> Void
     let open: () -> Void
     @Environment(\.colorScheme) private var scheme
@@ -127,7 +137,7 @@ private struct BiggestRow: View {
     private var canOpen: Bool { row.kind == .directory && row.hasChildren }
 
     /// Read here, per row, so a hover change re-evaluates the rows only, not the list.
-    private var highlighted: Bool { model.hoveredNode == row.id }
+    private var highlighted: Bool { lit || model.hoveredNode == row.id }
 
     var body: some View {
         HStack(spacing: 0) {

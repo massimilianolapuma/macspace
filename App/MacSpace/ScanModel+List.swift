@@ -60,7 +60,47 @@ extension ScanModel {
         if !listRows.isEmpty { listRows = [] }
         listVerdicts = [:]
         listLoading = false
+        if mergedFrom != nil { mergedFrom = nil }
+        if listScrollTarget != nil { listScrollTarget = nil }
     }
+
+    /// A click on "altri" under `parent`, where the chart drew `drawnSiblings` of its children: the
+    /// merged ones are the rest of the list from there (the layouts merge the smallest). Opens
+    /// `parent` if it is not the folder shown, expands the list through them, scrolls to the first
+    /// and lights them up for a moment; shows the inspector.
+    func showMerged(parent: NodeID, drawnSiblings: Int) {
+        guard let store else { return }
+        inspectorRequest += 1
+        let navigation = beginNavigation()
+        let intent = noteUserIntent()
+        Task {
+            if parent != center {
+                center = parent
+                hovered = nil
+                hoveredTile = nil
+                await refreshViews(userInitiated: true)
+            } else {
+                abandonUserIntent(intent)
+            }
+            guard store === self.store, center == parent, navigation == navigationNumber else { return }
+            listExpanded = true
+            if listRows.count <= drawnSiblings {
+                let offset = listRows.count
+                let page = await store.childPage(of: parent, offset: offset,
+                                                 limit: max(Self.listPage, drawnSiblings + 1) - offset)
+                guard store === self.store, center == parent, listExpanded, listRows.count == offset else { return }
+                append(page)
+            }
+            guard drawnSiblings < listRows.count else { return }
+            mergedFrom = drawnSiblings
+            listScrollTarget = listRows[drawnSiblings].id
+            try? await Task.sleep(for: Self.mergedFlash)
+            if mergedFrom == drawnSiblings, center == parent { mergedFrom = nil }
+        }
+    }
+
+    /// How long the rows a clicked "altri" stood for stay lit.
+    static let mergedFlash: Duration = .seconds(2.5)
 
     private func append(_ page: ChildPage) {
         listRows += page.rows

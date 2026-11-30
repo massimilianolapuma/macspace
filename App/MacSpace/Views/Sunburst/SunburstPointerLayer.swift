@@ -73,7 +73,7 @@ struct SunburstPointerLayer: View {
     private var isOverTarget: Bool {
         if hover.overCenter { return canGoUp }
         guard pointer != nil, let hovered = model.hovered else { return false }
-        return hovered.node != nil && hovered.hasChildren
+        return hovered.node == nil || hovered.hasChildren
     }
 
     private enum Target: Equatable {
@@ -131,7 +131,13 @@ struct SunburstPointerLayer: View {
         case .center:
             if canGoUp { model.goUp() }
         case let .segment(segment):
-            if let node = segment.node, segment.hasChildren { model.drill(into: node) }
+            if let node = segment.node {
+                if segment.hasChildren { model.drill(into: node) }
+            } else {
+                // "altri": its items, in the list (#55).
+                model.showMerged(parent: segment.parent,
+                                 drawnSiblings: model.segments.count { $0.parent == segment.parent && $0.node != nil })
+            }
         case .none:
             break
         }

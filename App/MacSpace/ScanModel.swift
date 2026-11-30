@@ -68,6 +68,13 @@ final class ScanModel {
     @ObservationIgnored var listVerdicts: [NodeID: SafetyVerdict] = [:]
     /// A page is on its way: `loadMoreRows` asks for one at a time.
     @ObservationIgnored var listLoading = false
+    /// The index in `listRows` of the first item a clicked "altri" stood for: those rows light up
+    /// for a moment, and the list scrolls to the first (`listScrollTarget`).
+    var mergedFrom: Int?
+    /// The row the list should scroll to, top-aligned; the list clears it once there.
+    var listScrollTarget: NodeID?
+    /// Bumped to ask the window to show the inspector on "Elementi" (a click on "altri").
+    var inspectorRequest = 0
     /// From the scan root down to `center`.
     var breadcrumb: [NodeRow] = []
     /// Bytes per file category below `center`, non-zero entries only (for the legend).

@@ -110,6 +110,10 @@ struct SunburstView: View {
                     .chartOpenAction(node: segment.node, hasChildren: segment.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: segment.node, model: model)
                     .finderActions(node: segment.node, model: model)
+                    .mergedAction(isMerged: segment.node == nil) {
+                        model.showMerged(parent: segment.parent,
+                                         drawnSiblings: model.segments.count { $0.parent == segment.parent && $0.node != nil })
+                    }
             }
         }
     }
