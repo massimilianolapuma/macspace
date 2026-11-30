@@ -87,7 +87,7 @@ public actor ScanStore {
                   limits: .standard)
     }
 
-    /// `init(rootName:…)` with a tree bounded by `limits` instead of its field widths (tests, #65).
+    /// `init(rootName:…)` with a tree bounded by `limits` instead of the standard budget (tests, #65).
     init(rootName: String, rootPath rawRootPath: String, home: String = NSHomeDirectory(),
          now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970)),
          history: any ChangeHistory = SystemChangeHistory(), limits: FileTree.Limits) {
@@ -145,8 +145,8 @@ public actor ScanStore {
     /// Sizes and last uses of ancestors move, so cached verdicts are dropped. Adds nothing under a
     /// `parent` that was moved to the Trash.
     ///
-    /// When the entries do not all fit the tree (`FileTree.limits`: node IDs and name offsets have
-    /// fixed widths), none of them is added: `parent` joins `unverifiedDirectories`, as a folder
+    /// When the entries do not all fit the tree's budget (`FileTree.limits`, well below what its
+    /// fixed-width fields address), none of them is added: `parent` joins `unverifiedDirectories`, as a folder
     /// listed only in part, and the result is not `isComplete` (#65). A later, smaller folder may
     /// still fit.
     public func insert(_ entries: [DirectoryEntry], under parent: NodeID, parentPath: String,

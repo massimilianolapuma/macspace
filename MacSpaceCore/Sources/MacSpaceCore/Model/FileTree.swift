@@ -45,22 +45,25 @@ public final class FileTree {
     /// Seconds since 1970 that ages are measured from, fixed for the tree's life.
     public let now: UInt32
 
-    /// How much the tree may hold. `addChild` traps past it, so a caller filling the tree from
-    /// outside data (`ScanStore.insert`) asks `hasRoom` first (#65).
+    /// How much the tree may hold: a caller filling it from outside data (`ScanStore.insert`) asks
+    /// `hasRoom` first (#65). `addChild` traps only past `Limits.fieldWidths`, the last resort.
     let limits: Limits
 
     private static let categoryCount = FileCategory.allCases.count
     static let ageCount = AgeBucket.allCases.count
 
-    /// The most a tree may hold, set by its fixed-width fields.
+    /// How many nodes, and bytes of names, a tree holds (the root included).
     struct Limits: Sendable, Equatable {
-        /// Nodes in all, the root included: IDs are `Int32`.
         var nodes: Int
-        /// Bytes of all names, the root's included: `nameEnds` offsets are `UInt32`.
         var nameBytes: Int
 
-        /// The field widths themselves. Tests inject smaller limits to reach them with a few entries.
-        static let standard = Limits(nodes: Int(Int32.max), nameBytes: Int(UInt32.max))
+        /// The budget of a scan, well below `fieldWidths`: typical disks hold 2–10 million nodes and
+        /// at most a few hundred MB of names, and the tree costs tens of bytes per node. Tests
+        /// inject smaller limits to reach it with a few entries.
+        static let standard = Limits(nodes: 100_000_000, nameBytes: 1 << 30)
+        /// What the fields can address, past which `addChild` traps: node IDs and the count are
+        /// `Int32` (a snapshot decodes up to `Int32.max - 1` nodes), `nameEnds` offsets `UInt32`.
+        static let fieldWidths = Limits(nodes: Int(Int32.max) - 1, nameBytes: Int(UInt32.max))
     }
 
     /// `rootCategory` is the root directory's context, `.other` for none; `rootFlags` are its flags; `now` is the time ages
@@ -72,7 +75,7 @@ public final class FileTree {
                   limits: .standard)
     }
 
-    /// `init(rootName:…)` with `limits` in place of the field widths (tests).
+    /// `init(rootName:…)` with `limits` in place of the standard budget (tests).
     init(rootName: String, rootPath: String, rootCategory: FileCategory = .other, rootFlags: NodeFlags = [],
          now: UInt32 = UInt32(clamping: Int64(Date().timeIntervalSince1970)), limits: Limits) {
         self.rootPath = rootPath
@@ -114,14 +117,14 @@ public final class FileTree {
     /// For a directory `category` is the context it imposes (`.other` for none); for anything else
     /// it is the node's own category. A directory's own size, if any, counts under its context.
     /// `inode` is the object's inode as read, 0 when unknown; `device`, a directory's device as listed.
-    /// Precondition: the node fits `limits` (`hasRoom`).
+    /// Traps past `Limits.fieldWidths`; a scan stays within `limits` by asking `hasRoom` first.
     @discardableResult
     public func addChild(of parent: NodeID, name: String, kind: NodeKind,
                          allocatedSize: UInt64, flags: NodeFlags = [],
                          category: FileCategory = .other, lastUsed: UInt32 = 0, inode: UInt64 = 0,
                          device: Int32 = 0) -> NodeID {
         revision &+= 1
-        precondition(count < limits.nodes, "FileTree has too many nodes")
+        precondition(count < Limits.fieldWidths.nodes, "FileTree has too many nodes")
         let id = NodeID(parents.count)
         parents.append(parent)
         firstChildren.append(-1)
@@ -649,7 +652,7 @@ public final class FileTree {
 
     private func appendName(_ name: String) {
         nameBytes.append(contentsOf: name.utf8)
-        precondition(nameBytes.count <= limits.nameBytes, "FileTree name arena exceeds its limit")
+        precondition(nameBytes.count <= Limits.fieldWidths.nameBytes, "FileTree name arena exceeds 4 GiB")
         nameEnds.append(UInt32(nameBytes.count))
     }
 

@@ -45,19 +45,11 @@ extension SavedScan {
 
     /// Writes the format to an open file, streaming it: no copy of the whole snapshot is ever
     /// held in memory (it is hundreds of MB for a whole disk).
-    func write(toDescriptor fd: Int32) throws {
+    func write(toDescriptor fd: Int32, maxWrite: Int = maxWrite) throws {
         var pending = Data()
         pending.reserveCapacity(Self.chunk)
         func flush(_ bytes: UnsafeRawBufferPointer) throws {
-            var offset = 0
-            while offset < bytes.count {
-                let n = Darwin.write(fd, bytes.baseAddress! + offset, bytes.count - offset)
-                if n < 0 {
-                    if errno == EINTR { continue }
-                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-                }
-                offset += n
-            }
+            try Self.writeAll(bytes, maxWrite: maxWrite) { Darwin.write(fd, $0, $1) }
         }
         var w = Writer { bytes in
             if pending.count + bytes.count > Self.chunk {
@@ -74,6 +66,25 @@ extension SavedScan {
 
     /// Writes are gathered up to this many bytes.
     private static let chunk = 1 << 20
+
+    /// The most bytes one `write` is given.
+    static let maxWrite = 1 << 30
+
+    /// Hands all of `bytes` to `write` (`Darwin.write` on a file), at most `maxWrite` per call,
+    /// going on after a short write and retrying `EINTR`; any other failure throws its `errno`.
+    static func writeAll(_ bytes: UnsafeRawBufferPointer, maxWrite: Int,
+                         _ write: (UnsafeRawPointer, Int) -> Int) throws {
+        var offset = 0
+        while offset < bytes.count {
+            // macOS refuses one write of more than INT_MAX bytes (EINVAL).
+            let n = write(bytes.baseAddress! + offset, min(bytes.count - offset, maxWrite))
+            if n < 0 {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            offset += n
+        }
+    }
 
     /// Everything but the checksum, which `Writer.finish` appends.
     private func encode(into w: inout Writer) throws {
@@ -216,9 +227,12 @@ extension FileTree.Storage {
     /// (as `addChild` builds them), so walking them always ends; names tile the arena; kinds and
     /// slots agree (directories own distinct slots, nothing else has one); per-slot tables have one
     /// row per slot; categories are known.
+    /// Whether a tree of `n` nodes can be decoded: as many as `addChild` allows (`Limits.fieldWidths`).
+    static func accepts(nodeCount n: Int) -> Bool { n >= 1 && n <= FileTree.Limits.fieldWidths.nodes }
+
     var isConsistent: Bool {
         let n = parents.count
-        guard n >= 1, n < Int(Int32.max),
+        guard Self.accepts(nodeCount: n),
               [firstChildren.count, nextSiblings.count, sizes.count, kinds.count, flags.count, nameEnds.count,
                categories.count, lastUsed.count, dirSlots.count, inodes.count].allSatisfy({ $0 == n })
         else { return false }

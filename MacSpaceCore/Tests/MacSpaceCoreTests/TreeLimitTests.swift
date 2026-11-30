@@ -3,9 +3,10 @@ import Foundation
 import Testing
 @testable import MacSpaceCore
 
-// #65: the tree's fixed-width fields (Int32 node IDs, UInt32 name-arena offsets) bound how much a
-// scan can hold. Past them a folder's entries are left out and the folder counts as read in part,
-// instead of trapping. The limits are injected small here, so a few entries reach them.
+// #65: a scan's tree has a budget (`FileTree.Limits.standard`), well below what its fixed-width
+// fields (Int32 node IDs, UInt32 name-arena offsets) address. Past it a folder's entries are left
+// out and the folder counts as read in part, instead of trapping. The limits are injected small
+// here, so a few entries reach them.
 
 private func entry(_ name: String, _ kind: NodeKind = .file, bytes: UInt64 = 100) -> DirectoryEntry {
     DirectoryEntry(name: name, kind: kind, allocatedSize: kind == .directory ? 0 : bytes, device: 1, inode: 0,
@@ -14,9 +15,23 @@ private func entry(_ name: String, _ kind: NodeKind = .file, bytes: UInt64 = 100
 
 private let boundary = ScanBoundary(allowedDevices: [1], excludedPaths: [])
 
-@Test func standardLimitsAreTheFieldWidths() {
-    #expect(FileTree.Limits.standard.nodes == Int(Int32.max))
-    #expect(FileTree.Limits.standard.nameBytes == Int(UInt32.max))
+/// The tree's budget: what a scan may hold, well below what its fields can address (typical disks
+/// hold 2–10 million nodes and at most a few hundred MB of names).
+@Test func standardLimitsAreABudgetBelowTheFieldWidths() {
+    #expect(FileTree.Limits.standard == FileTree.Limits(nodes: 100_000_000, nameBytes: 1 << 30))
+    #expect(FileTree.Limits.standard.nodes < FileTree.Limits.fieldWidths.nodes)
+    #expect(FileTree.Limits.standard.nameBytes < FileTree.Limits.fieldWidths.nameBytes)
+    #expect(FileTree.Limits.fieldWidths.nameBytes == Int(UInt32.max))   // `nameEnds` offsets are `UInt32`
+}
+
+/// The most nodes `addChild` lets a tree reach is a count a snapshot's decoding accepts, and every
+/// ID fits `Int32`.
+@Test func treeAndSnapshotAgreeOnTheMostNodes() {
+    let most = FileTree.Limits.fieldWidths.nodes
+    #expect(FileTree.Storage.accepts(nodeCount: most))
+    #expect(!FileTree.Storage.accepts(nodeCount: most + 1))
+    #expect(!FileTree.Storage.accepts(nodeCount: 0))
+    #expect(most < Int(Int32.max))
 }
 
 @Test func treeHasRoomOnlyWithinItsLimits() {
