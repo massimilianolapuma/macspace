@@ -71,6 +71,9 @@ public final class FileTree {
     }
 
     public var count: Int { parents.count }
+    /// Bumped by every change to the nodes (added, removed, resized, credited, flagged), so a
+    /// caller can tell a derived result (a folder's sorted children) is still current.
+    public private(set) var revision = 0
 
     /// Bytes held by the name arena.
     var nameArenaByteCount: Int { nameBytes.count }
@@ -87,6 +90,7 @@ public final class FileTree {
                          allocatedSize: UInt64, flags: NodeFlags = [],
                          category: FileCategory = .other, lastUsed: UInt32 = 0, inode: UInt64 = 0,
                          device: Int32 = 0) -> NodeID {
+        revision &+= 1
         let id = NodeID(parents.count)
         parents.append(parent)
         firstChildren.append(-1)
@@ -133,6 +137,7 @@ public final class FileTree {
     /// lowered (it would need a subtree rescan). O(depth + siblings + subtree).
     /// Precondition: `id` exists, is not the root and is not already removed.
     public func remove(_ id: NodeID) {
+        revision &+= 1
         precondition(id > Self.root && Int(id) < count, "FileTree.remove: invalid node or the root")
         precondition(!flagsStore[Int(id)].contains(.removed), "FileTree.remove: already removed")
         let i = Int(id)
@@ -197,6 +202,7 @@ public final class FileTree {
     /// age bucket, and clears `.hardLinkDuplicate`. Used when the link that carried a hard-linked
     /// file's bytes leaves the tree and another link takes them over. O(depth).
     public func credit(_ bytes: UInt64, to id: NodeID) {
+        revision &+= 1
         let i = Int(id)
         precondition(dirSlots[i] < 0, "FileTree.credit: a directory")
         flagsStore[i].remove(.hardLinkDuplicate)
@@ -216,6 +222,7 @@ public final class FileTree {
     /// moves the difference through every ancestor's size, category total and age total, exactly
     /// as if `addChild` had added it with `bytes`. O(depth).
     public func resize(_ id: NodeID, to bytes: UInt64) {
+        revision &+= 1
         let i = Int(id)
         precondition(dirSlots[i] < 0, "FileTree.resize: a directory")
         let old = sizes[i]
@@ -243,6 +250,7 @@ public final class FileTree {
     }
 
     public func insertFlags(_ flags: NodeFlags, for id: NodeID) {
+        revision &+= 1
         flagsStore[Int(id)].formUnion(flags)
     }
 

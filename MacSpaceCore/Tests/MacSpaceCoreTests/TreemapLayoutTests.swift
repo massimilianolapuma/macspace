@@ -170,8 +170,9 @@ func randomTreeTilesAreFiniteNonNegativeAndNested(width: Double, height: Double)
     #expect(tiles.count == 1201 && members.count == 1200)
     let other = try #require(tiles.last)
     #expect(other.node == nil && other.otherCount == 3_800 && other.size == 3_800_000)
-    // Ties go to the earliest inserted (node ids 1...1200), then are ordered like `children(of:)`.
-    #expect(Set(members.compactMap(\.node)) == Set(1...1200))
+    // Ties go to the first of `children(of:)` (by name), so "altri" is the list's tail (#55).
+    let tree = flat(Array(repeating: 1_000, count: 5_000))
+    #expect(Set(members.compactMap(\.node)) == Set(tree.children(of: 0).prefix(1200)))
     let names = members.map(\.name)
     #expect(names == names.sorted())
     let equal = TreemapLayout.compute(tree: flat(Array(repeating: 10, count: 100_000)), center: 0, width: 2560, height: 1600)

@@ -136,9 +136,9 @@ public enum TreemapLayout {
             let scale = region.width * region.height / Double(parentSize)  // pt² per byte
 
             // A child gets its own tile when it holds at least `minSize` bytes (enough to cover
-            // minTileArea) and is among the family's `maxTilesPerFamily` largest, ranked by size
-            // then node id (earliest inserted first), so ties never compare names. The rest is
-            // tallied into "altri".
+            // minTileArea) and is among the family's `maxTilesPerFamily` largest, ranked like
+            // `children(of:)`, so "altri" is always the tail of the list's order (#55). The rest
+            // is tallied into "altri".
             let threshold = style.minTileArea / scale
             let minSize = threshold >= Double(UInt64.max) ? UInt64.max : UInt64(max(1, threshold.rounded(.up)))
             var otherSize: UInt64 = 0
@@ -166,10 +166,11 @@ public enum TreemapLayout {
                 let candidates = members
                 members = []
                 // The last member's size is the smallest of the `familyLimit` largest, found with
-                // a min-heap of sizes. Of the children that size, the earliest inserted fill the
-                // places the larger ones leave.
+                // a min-heap of sizes. Of the children that size, those first in the list's order
+                // fill the places the larger ones leave (only ties at the cutoff compare names, and
+                // they are bounded by the canvas area).
                 var cutoff = UInt64.max
-                var lastTie: NodeID = -1
+                var keptTies = Set<NodeID>()
                 if familyLimit > 0 {
                     var largest: [UInt64] = []
                     largest.reserveCapacity(familyLimit)
@@ -190,12 +191,12 @@ public enum TreemapLayout {
                         let size = tree.size(child)
                         if size > cutoff { larger += 1 } else if size == cutoff { ties.append(child) }
                     }
-                    ties.sort()
-                    lastTie = ties[familyLimit - larger - 1]
+                    tree.sortLikeChildren(&ties)
+                    keptTies = Set(ties.prefix(familyLimit - larger))
                 }
                 for child in candidates {
                     let size = tree.size(child)
-                    if size > cutoff || (size == cutoff && child <= lastTie) {
+                    if size > cutoff || (size == cutoff && keptTies.contains(child)) {
                         members.append(child)
                     } else {
                         addOther(child, size: size)

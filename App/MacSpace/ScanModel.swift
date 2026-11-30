@@ -62,12 +62,19 @@ final class ScanModel {
 
     /// Whether the list shows every child of `center` (`listRows`), not only `biggest`.
     var listExpanded = false
-    /// The children of `center` loaded so far, in list order, while `listExpanded`.
+    /// The children of `center` loaded so far, in list order, while `listExpanded` (`list.rows`).
     var listRows: [NodeRow] = []
     /// The verdicts of `listRows`, merged into `verdicts` on every refresh.
     @ObservationIgnored var listVerdicts: [NodeID: SafetyVerdict] = [:]
-    /// A page is on its way: `loadMoreRows` asks for one at a time.
-    @ObservationIgnored var listLoading = false
+    /// The paging of `listRows`: what is loaded, what is in flight, from which tree state.
+    @ObservationIgnored var list = ExpandedList()
+    /// The wait state's intent for "Mostra tutti", until its first page lands.
+    @ObservationIgnored var listIntent: Int?
+    /// When the expanded list was last reloaded for a tree change; while scanning, at most every
+    /// `listReloadInterval`.
+    @ObservationIgnored var listReloadedAt: ContinuousClock.Instant?
+    /// A clicked "altri"'s first index, waiting for its rows to load (`showMerged`).
+    @ObservationIgnored var pendingMerged: Int?
     /// The index in `listRows` of the first item a clicked "altri" stood for: those rows light up
     /// for a moment, and the list scrolls to the first (`listScrollTarget`).
     var mergedFrom: Int?
@@ -467,7 +474,7 @@ final class ScanModel {
         guard isLatest(), store === self.store, center == self.center, chart == self.chart,
               chart == .sunburst || size == chartSize else { return }
         Perf.interval("refresh apply") { apply(snapshot, chart: chart, size: size) }
-        if listExpanded { await reloadList() }
+        if listExpanded { listTreeMoved(to: snapshot.revision) }
         // Sizes grow while scanning and verdicts move with the environment: re-judge the selection.
         if !selection.isEmpty { changeSelection { $0 } }
     }
@@ -795,15 +802,21 @@ final class ScanModel {
     /// show empty and nothing on screen names a node of the old one.
     private func swap(to new: ScanStore, rootName: String, target: ScanTarget, scannedAt: Date,
                       fullDiskAccess: Bool) async {
+        // An expanded list stays expanded when the folder is still there (#55).
+        let expandedThrough = listExpanded ? max(0, listRows.count - 1) : nil
         guard let old = store else {
             return install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess)
         }
         var mapped = FileTree.root
         var view: ScanStore.Snapshot?
         var laidOut: (chart: ChartKind, size: CGSize) = (chart, chartSize)
+        var sameFolder = false
         for _ in 0..<3 {
             let wanted = center
-            mapped = await Self.nearest(await old.path(of: wanted), in: new)
+            let oldPath = await old.path(of: wanted)
+            mapped = await Self.nearest(oldPath, in: new)
+            let newPath = await new.path(of: mapped)
+            sameFolder = oldPath != nil && oldPath == newPath
             laidOut = (chart, chartSize)
             let request: ChartRequest = switch laidOut.chart {
             case .sunburst: .sunburst(depth: Self.ringDepth)
@@ -822,6 +835,7 @@ final class ScanModel {
                 keepViews: view != nil)
         center = mapped
         if let view { apply(view, chart: laidOut.chart, size: laidOut.size) }
+        if let expandedThrough, sameFolder { expandList(through: expandedThrough, userInitiated: false) }
         if !kept.isEmpty { changeSelection { _ in kept } }
     }
 

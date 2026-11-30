@@ -7,17 +7,20 @@ extension ScanStore {
     public func setEnvironment(_ env: SafetyEnvironment) {
         environment = env
         verdictCache.removeAll()
+        verdictEpoch &+= 1
     }
 
     /// Forgets every cached verdict; call it when a scan ends. The tree's own changes (`insert`,
     /// `markUnreadable`) already do this; what else moves (write access, the clock) does not.
     public func invalidateVerdicts() {
         verdictCache.removeAll()
+        verdictEpoch &+= 1
     }
 
     /// Drops cached verdicts after a change to the tree; free while none is cached (scan hot path).
     func dropVerdicts() {
         if !verdictCache.isEmpty { verdictCache.removeAll() }
+        verdictEpoch &+= 1
     }
 
     /// `id`'s verdict under the current environment, computed once and cached; nil for an ID that is

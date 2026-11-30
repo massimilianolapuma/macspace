@@ -65,10 +65,12 @@ struct BiggestListView: View {
             ScrollView {
                 LazyVStack(spacing: 0) {
                     let rows = model.shownRows
-                    ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    // The rows a clicked "altri" stood for, while they are lit (rarely: no cost otherwise).
+                    let lit: Set<NodeID> = model.mergedFrom.map { Set(rows[min($0, rows.count)...].map(\.id)) } ?? []
+                    ForEach(rows) { row in
                         BiggestRow(model: model, row: row, total: model.breadcrumb.last?.size ?? 0,
                                    colorMode: colorMode,
-                                   lit: model.mergedFrom.map { index >= $0 } ?? false,
+                                   lit: lit.contains(row.id),
                                    hover: { hover(row, $0) },
                                    open: { model.drill(into: row.id) })
                             .id(row.id)
@@ -81,7 +83,8 @@ struct BiggestListView: View {
                 .animation(.easeOut(duration: 0.4), value: model.mergedFrom)
             }
             // A clicked "altri" (#55): its first item at the top.
-            .onChange(of: model.listScrollTarget) { _, target in
+            // Also when the list appears with a target set (the inspector was hidden or on another tab).
+            .onChange(of: model.listScrollTarget, initial: true) { _, target in
                 guard let target else { return }
                 withAnimation { proxy.scrollTo(target, anchor: .top) }
                 model.listScrollTarget = nil

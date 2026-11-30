@@ -99,7 +99,7 @@ func childPageMillionChildren() async {
                            under: FileTree.root, parentPath: "/r", boundary: boundary)
     }
     let clock = ContinuousClock()
-    var first = ChildPage(rows: [], verdicts: [:], total: 0)
+    var first = ChildPage(rows: [], verdicts: [:], total: 0, revision: 0)
     let cold = await clock.measure { first = await s.childPage(of: FileTree.root, offset: 0, limit: 500) }
     let warm = await clock.measure { _ = await s.childPage(of: FileTree.root, offset: 500, limit: 500) }
     print("childPage 1M: first page \(cold), next page \(warm)")
@@ -117,4 +117,43 @@ func childPageMillionChildren() async {
     let snapshot = await s.snapshot(center: FileTree.root, chart: .sunburst(depth: 1), biggestLimit: 20)
     #expect(snapshot.biggest.count == 20)
     #expect(snapshot.childCount == 45)
+}
+
+@Test func treemapBudgetTiesArePrefixOfChildren() async {
+    // 2,000 equal files, inserted in reverse name order: the family budget (1,200 tiles) cuts
+    // through a tie, which must keep the first of the list's order (final review C1).
+    let s = await store((0..<2000).map { file(String(format: "s%04d", 1999 - $0), size: 4096) })
+    let tiles = await s.snapshot(center: FileTree.root, chart: .treemap(width: 800, height: 600, depth: 1),
+                                 biggestLimit: 0).tiles
+    let drawn = tiles.filter { $0.parent == FileTree.root }.compactMap(\.node)
+    #expect(drawn.count == 1200 && tiles.contains { $0.node == nil })
+    let children = await s.rows(childrenOf: FileTree.root, limit: .max).map(\.id)
+    #expect(Set(drawn) == Set(children.prefix(drawn.count)))
+}
+
+@Test func childPageAfterTrashingAnEmptyChildDropsIt() async throws {
+    // A 0-byte child moved to the Trash changes neither the node count nor the folder's size
+    // (final review I2): the cached order must still see it.
+    let s = await store([file("empty", size: 0)] + (0..<30).map { file("f\($0)", size: 4096) })
+    let before = await s.childPage(of: FileTree.root, offset: 0, limit: 100)
+    let empty = try #require(before.rows.first { $0.name == "empty" })
+    await s.removeNode(empty.id)
+    let after = await s.childPage(of: FileTree.root, offset: 0, limit: 100)
+    #expect(!after.rows.contains { $0.id == empty.id })
+    #expect(after.total == 30)
+    #expect(after.revision != before.revision)
+}
+
+private extension ScanStore {
+    /// What a move to the Trash does to the tree, without the disk.
+    func removeNode(_ id: NodeID) { tree.remove(id) }
+}
+
+@Test func snapshotRevisionMatchesPagesAndMovesWithTheTree() async {
+    let s = await store((0..<30).map { file("f\($0)", size: 4096) })
+    let before = await s.snapshot(center: FileTree.root, chart: .sunburst(depth: 1), biggestLimit: 20)
+    #expect(before.revision == (await s.childPage(of: FileTree.root, offset: 0, limit: 1)).revision)
+    _ = await s.insert([file("new", size: 4096)], under: FileTree.root, parentPath: "/r", boundary: boundary)
+    let after = await s.snapshot(center: FileTree.root, chart: .sunburst(depth: 1), biggestLimit: 20)
+    #expect(after.revision != before.revision)
 }
