@@ -35,12 +35,17 @@ extension SavedScan {
         return data
     }
 
-    /// Writes the format to a new file at `url` (replacing one there), streaming it: no copy of
-    /// the whole snapshot is ever held in memory (it is hundreds of MB for a whole disk).
+    /// Writes the format to a new file at `url` (replacing one there), readable by the user alone.
     public func write(to url: URL) throws {
-        let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0o644)
+        let fd = open(url.path, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW | O_CLOEXEC, 0o600)
         guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
         defer { close(fd) }
+        try write(toDescriptor: fd)
+    }
+
+    /// Writes the format to an open file, streaming it: no copy of the whole snapshot is ever
+    /// held in memory (it is hundreds of MB for a whole disk).
+    func write(toDescriptor fd: Int32) throws {
         var pending = Data()
         pending.reserveCapacity(Self.chunk)
         func flush(_ bytes: UnsafeRawBufferPointer) throws {

@@ -70,3 +70,92 @@ private func files(_ url: URL) -> Set<String> {
     try folder.save(try await saved(.startupDisk))
     #expect(files(url) == ["startup-disk.snapshot"])
 }
+
+// MARK: - #63: never follow a link planted in place of the folder or its files
+
+private func isLink(_ url: URL) -> Bool {
+    var st = stat()
+    return lstat(url.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK
+}
+
+private func mode(_ url: URL) -> mode_t {
+    var st = stat()
+    _ = lstat(url.path, &st)
+    return st.st_mode & 0o777
+}
+
+/// A folder that stands for a protected one: what it holds must survive every call.
+private func victim(in place: Fixture) throws -> URL {
+    let victim = place.root.appendingPathComponent("victim")
+    try FileManager.default.createDirectory(at: victim, withIntermediateDirectories: true)
+    try Data([1]).write(to: victim.appendingPathComponent(".keep.tmp"))
+    try Data([2]).write(to: victim.appendingPathComponent("folder.snapshot"))
+    try Data([3]).write(to: victim.appendingPathComponent("startup-disk.snapshot"))
+    return victim
+}
+
+@Test func aSymlinkedFolderIsReplacedNotFollowed() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let victim = try victim(in: place)
+    let url = place.root.appendingPathComponent("Snapshots")
+    try FileManager.default.createSymbolicLink(at: url, withDestinationURL: victim)
+    let folder = SnapshotFolder(url: url)
+    #expect(folder.load(.startupDisk) == nil)
+    folder.forgetFolder()
+    try folder.save(try await saved(.startupDisk))
+    #expect(files(victim) == [".keep.tmp", "folder.snapshot", "startup-disk.snapshot"])
+    #expect(try Data(contentsOf: victim.appendingPathComponent("startup-disk.snapshot")) == Data([3]))
+    #expect(!isLink(url))
+    #expect(folder.load(.startupDisk)?.target == .startupDisk)
+}
+
+@Test func aSymlinkedParentIsNotFollowed() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let victim = try victim(in: place)
+    let app = place.root.appendingPathComponent("com.massilp.macspace")
+    try FileManager.default.createSymbolicLink(at: app, withDestinationURL: victim)
+    let folder = SnapshotFolder(base: place.root, components: ["com.massilp.macspace", "Snapshots"])
+    #expect(folder.load(.startupDisk) == nil)
+    try folder.save(try await saved(.startupDisk))
+    #expect(files(victim) == [".keep.tmp", "folder.snapshot", "startup-disk.snapshot"])
+    #expect(!isLink(app))
+    #expect(folder.load(.startupDisk)?.target == .startupDisk)
+}
+
+@Test func aSymlinkedSnapshotIsNotRead() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let elsewhere = SnapshotFolder(url: place.root.appendingPathComponent("Elsewhere"))
+    try elsewhere.save(try await saved(.startupDisk))
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    try folder.save(try await saved(.folder(path: "/tmp/one")))
+    let target = place.root.appendingPathComponent("Elsewhere/startup-disk.snapshot")
+    try FileManager.default.createSymbolicLink(at: url.appendingPathComponent("startup-disk.snapshot"), withDestinationURL: target)
+    #expect(folder.load(.startupDisk) == nil)
+    #expect(FileManager.default.fileExists(atPath: target.path))
+}
+
+@Test func leftoversAreRemovedOnlyAsFiles() throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let victim = try victim(in: place)
+    let url = place.root.appendingPathComponent("Snapshots")
+    try FileManager.default.createDirectory(at: url.appendingPathComponent(".dir.tmp"), withIntermediateDirectories: true)
+    try Data([4]).write(to: url.appendingPathComponent(".dir.tmp/inner"))
+    try FileManager.default.createSymbolicLink(at: url.appendingPathComponent(".link.tmp"), withDestinationURL: victim.appendingPathComponent(".keep.tmp"))
+    try Data([5]).write(to: url.appendingPathComponent(".file.tmp"))
+    #expect(SnapshotFolder(url: url).load(.startupDisk) == nil)
+    #expect(files(url) == [".dir.tmp"])
+    #expect(files(url.appendingPathComponent(".dir.tmp")) == ["inner"])
+    #expect(FileManager.default.fileExists(atPath: victim.appendingPathComponent(".keep.tmp").path))
+}
+
+@Test func snapshotsArePrivateToTheUser() async throws {   // #59
+    let place = try Fixture(); defer { place.cleanup() }
+    let url = place.root.appendingPathComponent("Snapshots")
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true,
+                                            attributes: [.posixPermissions: 0o755])
+    let folder = SnapshotFolder(url: url)
+    try folder.save(try await saved(.startupDisk))
+    #expect(mode(url) == 0o700)
+    #expect(mode(url.appendingPathComponent("startup-disk.snapshot")) == 0o600)
+}
