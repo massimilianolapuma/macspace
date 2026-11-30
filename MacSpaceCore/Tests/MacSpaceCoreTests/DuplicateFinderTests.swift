@@ -227,18 +227,32 @@ struct ForeignReader: FileContentReader {
 
 @Test func foreignOwnerRule() {
     let me: uid_t = 501
-    // Owned by someone else, root included: foreign wherever it is.
-    #expect(SystemFileContentReader.isForeign(owner: 502, user: me, parentMode: 0o755))
-    #expect(SystemFileContentReader.isForeign(owner: 0, user: me, parentMode: 0o755))
-    // The user's own file in a folder only its owner can write: not foreign.
-    #expect(!SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o755))
-    #expect(!SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o700))
+    func foreign(owner: uid_t = me, fileMode: mode_t = 0o644, parentOwner: uid_t = me,
+                 parentMode: mode_t = 0o755) -> Bool {
+        SystemFileContentReader.isForeign(owner: owner, fileMode: fileMode, parentOwner: parentOwner,
+                                          parentMode: parentMode, user: me)
+    }
+    // The user's own file in their own folder only they can write: not foreign.
+    #expect(!foreign())
+    #expect(!foreign(parentMode: 0o700))
+    // Owned by another user: foreign wherever it is.
+    #expect(foreign(owner: 502))
+    // In a folder another user owns: they can unlink it, or chmod the folder, at any time.
+    #expect(foreign(parentOwner: 502))
+    // Root can already remove anything: a root-owned file or folder is trusted.
+    #expect(!foreign(owner: 0))
+    #expect(!foreign(parentOwner: 0))
+    #expect(!foreign(owner: 0, parentOwner: 0, parentMode: 0o1777))   // e.g. under /Users/Shared
     // A folder others can write (its group or anyone) lets them replace the file: foreign.
-    #expect(SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o775))
-    #expect(SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o733))   // ~/Public/Drop Box
-    #expect(SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o777))
+    #expect(foreign(parentMode: 0o775))
+    #expect(foreign(parentMode: 0o733))   // ~/Public/Drop Box
+    #expect(foreign(parentMode: 0o777))
     // The sticky bit keeps others from removing or renaming the user's file: not foreign.
-    #expect(!SystemFileContentReader.isForeign(owner: me, user: me, parentMode: 0o1777))
+    #expect(!foreign(parentMode: 0o1777))
+    // A file others can write could be truncated once the other copies are gone: foreign.
+    #expect(foreign(fileMode: 0o664))
+    #expect(foreign(fileMode: 0o646))
+    #expect(!foreign(fileMode: 0o600))
 }
 
 @Test func readerMarksSharedFolderForeign() throws {
@@ -248,9 +262,11 @@ struct ForeignReader: FileContentReader {
     let open = try fx.write("open/a.bin", data: data)
     let group = try fx.write("group/a.bin", data: data)
     let sticky = try fx.write("sticky/a.bin", data: data)
+    let writable = try fx.write("own/writable.bin", data: data)
     chmod(fx.root.path + "/open", 0o777)
     chmod(fx.root.path + "/group", 0o775)
     chmod(fx.root.path + "/sticky", 0o1777)
+    chmod(writable.path, 0o666)
     defer { for name in ["open", "group", "sticky"] { chmod(fx.root.path + "/" + name, 0o755) } }
 
     let reader = SystemFileContentReader()
@@ -258,6 +274,19 @@ struct ForeignReader: FileContentReader {
     #expect(reader.attributes(open.path)?.isForeign == true)
     #expect(reader.attributes(group.path)?.isForeign == true)
     #expect(reader.attributes(sticky.path)?.isForeign == false)
+    #expect(reader.attributes(writable.path)?.isForeign == true)
+}
+
+/// The owner and modes are read on the inode `getattrlist` read: another file at that path by
+/// then (replaced between the two reads) gives no answer, as a changed file does.
+@Test func foreignnessNeedsTheSameInode() throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let file = try fx.write("own/a.bin", data: randomData(10))
+    var info = stat()
+    #expect(lstat(file.path, &info) == 0)
+    #expect(SystemFileContentReader.foreignness(file.path, inode: UInt64(info.st_ino)) == false)
+    #expect(SystemFileContentReader.foreignness(file.path, inode: UInt64(info.st_ino) + 1) == nil)
+    #expect(SystemFileContentReader.foreignness(fx.root.path + "/own/gone.bin", inode: UInt64(info.st_ino)) == nil)
 }
 
 @Test func finderNeverKeepsForeignCopy() async throws {
@@ -400,12 +429,20 @@ private let y2024: Int64 = 1_704_067_200
     // The user's own copies first, in path order, then the foreign ones, in path order.
     #expect(b.copies.map(\.path) == ["/Users/u/B/x", "/Users/u/Desktop/x", "/Users/u/A/x", "/Users/u/C/x"])
 
-    // Every copy foreign: rule B still picks one to show first (the guard keeps them all).
+    // Every copy foreign: rule B still picks one to show first, but the guard keeps them all, so
+    // nothing is ticked and nothing counts as recoverable.
     let c = DuplicateGroup(length: 5_000_000, copies: [
         copy("/Users/u/Downloads/x", created: y2020, node: 1, foreign: true),
         copy("/Users/u/A/x", created: y2024, node: 2, foreign: true),
     ], home: home)
     #expect(c.original.path == "/Users/u/A/x")
+    #expect(c.copies.allSatisfy { !c.preselected($0) })
+    #expect(c.recoverable == 0)
+    let search = DuplicateSearch(groups: [a, c], unreadable: 0, wasCancelled: false)
+    #expect(search.recoverable == a.recoverable)
+    // One own copy is enough for the others to be ticked and counted.
+    #expect(a.preselected(a.copies[1]))
+    #expect(a.recoverable == 5_000_000)
 }
 
 @Test func preselectionRules() {

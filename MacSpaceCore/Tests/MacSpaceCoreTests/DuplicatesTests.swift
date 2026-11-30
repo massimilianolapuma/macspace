@@ -258,6 +258,20 @@ private func searchedCopies(foreign: Set<String>, shared: [String] = []) async t
     #expect(outcome.skipped.map(\.reason) == [.lastCopy])
 }
 
+@Test func previewRechecksFolderOpenedAfterSearch() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let folder = (group.original.path as NSString).deletingLastPathComponent
+    chmod(folder, 0o777)
+    defer { chmod(folder, 0o755) }
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    // The preview tells what the move would: one of the two must stay.
+    let preview = await store.trashPreview(others, packages: noPackageProbe, openFiles: noneOpen,
+                                           expectedVerdicts: nil, keeping: [group])
+    #expect(preview.count == 1)
+    #expect(Array(preview.values) == [.lastCopy])
+}
+
 @Test func guardLetsAnotherUsersCopyGo() async throws {
     let (fx, store, group) = try await searchedCopies(foreign: ["Documents/a.bin"]); defer { fx.cleanup() }
     let bin = try Fixture(); defer { bin.cleanup() }
