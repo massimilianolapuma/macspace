@@ -32,23 +32,28 @@ public struct DuplicateCopy: Sendable, Equatable, Identifiable {
 /// Files with the same data (equal length and SHA-256), the "original" first (#42).
 public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public let length: UInt64
-    /// The original, then the other copies in path order.
+    /// The original, then the other copies in path order, foreign ones last.
     public let copies: [DuplicateCopy]
     private let home: String
 
     /// Picks the original by the owner's rule B: a copy outside `<home>/Downloads` and
     /// `<home>/Desktop`, then the oldest creation date, then the shortest path, then path order.
+    /// A foreign copy (`FileAttributes.isForeign`, #62) comes after every other: its place and
+    /// creation date are another user's to choose, so it is the original only when all are foreign.
     public init(length: UInt64, copies: [DuplicateCopy], home: String) {
         precondition(!copies.isEmpty, "DuplicateGroup: no copies")
         self.length = length
         self.home = home
         let base = home.hasSuffix("/") ? String(home.dropLast()) : home
         let easy = [base + "/Downloads/", base + "/Desktop/"]
-        func rank(_ copy: DuplicateCopy) -> (Int, Int64, Int, String) {
-            (easy.contains { copy.path.hasPrefix($0) } ? 1 : 0, copy.record.created, copy.path.utf8.count, copy.path)
+        func rank(_ copy: DuplicateCopy) -> (Int, Int, Int64, Int, String) {
+            (copy.record.isForeign ? 1 : 0, easy.contains { copy.path.hasPrefix($0) } ? 1 : 0, copy.record.created,
+             copy.path.utf8.count, copy.path)
         }
         let original = copies.min { rank($0) < rank($1) }!
-        self.copies = [original] + copies.filter { $0.node != original.node }.sorted { $0.path < $1.path }
+        let others = copies.filter { $0.node != original.node }
+        self.copies = [original] + others.filter { !$0.record.isForeign }.sorted { $0.path < $1.path }
+            + others.filter(\.record.isForeign).sorted { $0.path < $1.path }
     }
 
     public var original: DuplicateCopy { copies[0] }
@@ -64,14 +69,20 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     /// Every copy is a pure clone of the others: trashing any frees nothing.
     public var isCloneOnly: Bool { Set(copies.map(Self.blocks)).count == 1 }
 
-    /// Space that keeping one copy of each distinct data would free: the length for each but one.
-    public var recoverable: UInt64 { length * UInt64(Set(copies.map(Self.blocks)).count - 1) }
+    /// Every copy is foreign (#62): the original is too, so the Trash guard keeps them all.
+    private var isAllForeign: Bool { original.record.isForeign }
+
+    /// Space that keeping one copy of each distinct data would free: the length for each but one;
+    /// none for a group of foreign copies only, which the Trash guard never lets go.
+    public var recoverable: UInt64 {
+        isAllForeign ? 0 : length * UInt64(Set(copies.map(Self.blocks)).count - 1)
+    }
 
     /// Whether `copy` starts ticked: never the original or a pure clone of it, a copy to handle
     /// with caution, one inside a project, one with metadata the others may lack, or any copy of
-    /// a clone-only group.
+    /// a clone-only group or of a group of foreign copies only.
     public func preselected(_ copy: DuplicateCopy) -> Bool {
-        copy.node != original.node && !isCloneOnly && Self.blocks(copy) != Self.blocks(original)
+        copy.node != original.node && !isCloneOnly && !isAllForeign && Self.blocks(copy) != Self.blocks(original)
             && copy.level != .caution && !copy.inProject && !copy.record.hasMetadata
     }
 

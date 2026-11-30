@@ -290,7 +290,8 @@ extension ScanStore {
     /// The duplicates guard (#42), checked after steps 1–8 when `trash` moves copies a search found:
     /// `id` must be a copy of one of `groups`, still the version that was hashed, and another copy of
     /// its group must stay — not removed (nor in `gone`, what `trashPreview` would have moved by
-    /// then), and still its hashed version. Items go one by one, so the last copy never does.
+    /// then), still its hashed version, and not foreign, at the search or now (#62: another user
+    /// could remove or change it). Items go one by one, so the last copy never does.
     func duplicateBlocker(_ id: NodeID, groups: [DuplicateGroup], gone: Set<NodeID>,
                           attributes: (String) -> FileAttributes?) -> TrashSkip? {
         guard let group = groups.first(where: { $0.copies.contains { $0.node == id } }),
@@ -298,9 +299,9 @@ extension ScanStore {
               let now = attributes(copy.path), now.isSameVersion(as: copy.record)
         else { return .changedSinceSearch }
         let anotherStays = group.copies.contains { other in
-            other.node != id && !gone.contains(other.node) && contains(other.node)
+            other.node != id && !gone.contains(other.node) && !other.record.isForeign && contains(other.node)
                 && !tree.flags(other.node).contains(.removed)
-                && (attributes(other.path).map { $0.isSameVersion(as: other.record) } ?? false)
+                && (attributes(other.path).map { $0.isSameVersion(as: other.record) && !$0.isForeign } ?? false)
         }
         return anotherStays ? nil : .lastCopy
     }

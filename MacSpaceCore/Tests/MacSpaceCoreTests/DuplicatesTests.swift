@@ -225,3 +225,94 @@ private func rewrite(_ path: String) throws {
     #expect(outcome.moved.isEmpty && actions.moved.isEmpty)
     #expect(FileManager.default.fileExists(atPath: decoy.path))
 }
+
+// MARK: - Foreign copies (#62)
+
+/// `searchedCopies`' three files, searched with `foreign` (paths below the fixture) read as
+/// another user's files.
+private func searchedCopies(foreign: Set<String>, shared: [String] = []) async throws
+    -> (Fixture, ScanStore, DuplicateGroup) {
+    let fx = try Fixture()
+    let data = randomBytes(2_000_000)
+    for rel in ["Documents/a.bin", "Downloads/a.bin", "Desktop/a.bin"] { try fx.write(rel, data: data) }
+    for folder in shared { chmod(fx.root.path + "/" + folder, 0o777) }
+    let store = try await scannedStore(fx)
+    let reader = ForeignReader(foreign: Set(foreign.map { fx.root.path + "/" + $0 }))
+    let search = await DuplicateFinder.find(await store.duplicateCandidates(), home: fx.root.path, reader: reader,
+                                            progress: { _ in })
+    let group = try #require(search.groups.first)
+    #expect(group.copies.count == 3)
+    return (fx, store, group)
+}
+
+@Test func guardDoesNotCountAnotherUsersCopy() async throws {
+    let (fx, store, group) = try await searchedCopies(foreign: ["Documents/a.bin"]); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let theirs = try #require(group.copies.first { $0.path.hasSuffix("/Documents/a.bin") })
+    let mine = Set(group.copies.map(\.node)).subtracting([theirs.node])
+
+    let preview = await store.trashPreview(mine, packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                           keeping: [group])
+    let outcome = await store.trash(mine, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    // The other user's copy may go away or change at any time: one of the user's own stays.
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+    let kept = try #require(outcome.skipped.first?.node)
+    #expect(preview == [kept: .lastCopy])
+}
+
+@Test func guardDoesNotCountCopyInSharedFolder() async throws {
+    let (fx, store, group) = try await searchedCopies(foreign: [], shared: ["Documents"]); defer { fx.cleanup() }
+    defer { chmod(fx.root.path + "/Documents", 0o755) }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    #expect(!group.original.path.hasSuffix("/Documents/a.bin"))
+    let exposed = try #require(group.copies.first { $0.path.hasSuffix("/Documents/a.bin") })
+    let mine = Set(group.copies.map(\.node)).subtracting([exposed.node])
+
+    let outcome = await store.trash(mine, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func guardRechecksFolderOpenedAfterSearch() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    // Opened to others after the search: the original's record still reads it as the user's.
+    let folder = (group.original.path as NSString).deletingLastPathComponent
+    chmod(folder, 0o777)
+    defer { chmod(folder, 0o755) }
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    let outcome = await store.trash(others, actions: RecordingDiskActions(trash: bin.root.path), packages: noPackageProbe,
+                                    openFiles: noneOpen, expectedVerdicts: nil, keeping: [group])
+    #expect(outcome.moved.count == 1)
+    #expect(outcome.skipped.map(\.reason) == [.lastCopy])
+}
+
+@Test func previewRechecksFolderOpenedAfterSearch() async throws {
+    let (fx, store, group) = try await searchedCopies(); defer { fx.cleanup() }
+    let folder = (group.original.path as NSString).deletingLastPathComponent
+    chmod(folder, 0o777)
+    defer { chmod(folder, 0o755) }
+    let others = Set(group.copies.dropFirst().map(\.node))
+
+    // The preview tells what the move would: one of the two must stay.
+    let preview = await store.trashPreview(others, packages: noPackageProbe, openFiles: noneOpen,
+                                           expectedVerdicts: nil, keeping: [group])
+    #expect(preview.count == 1)
+    #expect(Array(preview.values) == [.lastCopy])
+}
+
+@Test func guardLetsAnotherUsersCopyGo() async throws {
+    let (fx, store, group) = try await searchedCopies(foreign: ["Documents/a.bin"]); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let theirs = try #require(group.copies.first { $0.path.hasSuffix("/Documents/a.bin") })
+
+    // The user's own copies stay: the foreign one may go to the Trash.
+    let outcome = await store.trash([theirs.node], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil,
+                                    keeping: [group])
+    #expect(outcome.moved.map(\.node) == [theirs.node])
+}
