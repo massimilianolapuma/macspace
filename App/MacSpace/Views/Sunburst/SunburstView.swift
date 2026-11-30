@@ -110,6 +110,7 @@ struct SunburstView: View {
                     .chartOpenAction(node: segment.node, hasChildren: segment.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: segment.node, model: model)
                     .finderActions(node: segment.node, model: model)
+                    .previewAction(node: segment.node, kind: segment.kind, flags: segment.flags, model: model)
             }
         }
     }
