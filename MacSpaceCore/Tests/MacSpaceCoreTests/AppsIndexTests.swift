@@ -137,3 +137,62 @@ extension Benchmarks {
     #expect(idx.app(forVendorOf: "single.x") == nil)                       // "single" has one label: no vendor
     #expect(idx.app(forVendorOf: "") == nil)
 }
+
+// MARK: - #60, #64: bundles planted where Spotlight finds them
+
+@Test func overlongBundleIDsAreNotIndexed() {   // #60: dot-prefixes cost O(n²) in the ID's length
+    let long = String(repeating: "a.", count: 150) + "z"   // 301 bytes
+    let idx = AppsIndex(records: [AppRecord(bundleID: long, name: "Long", teamID: nil, path: "/A/Long.app"),
+                                  AppRecord(bundleID: "com.ok.app", name: "Ok", teamID: nil, path: "/A/Ok.app")])
+    #expect(idx.app(forIdentifier: long) == nil)
+    #expect(idx.app(forIdentifier: "a.a") == nil)
+    #expect(idx.app(forIdentifier: "com.ok.app")?.name == "Ok")
+    #expect(idx.app(named: "Long") != nil)   // still known by name
+}
+
+@Test func overlongBundleIDsInPlistsAreDropped() throws {   // #60
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.plist("Apps/Long.app/Contents/Info.plist",
+                 ["CFBundleIdentifier": String(repeating: "a.", count: 150) + "z", "CFBundleName": "Long"])
+    let idx = AppsIndex.build(roots: [fx.root.path + "/Apps"], readTeamIDs: false)
+    #expect(idx.app(named: "Long")?.bundleID == "")
+}
+
+@Test func oversizedInfoPlistIsNotRead() throws {   // #64
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.plist("Apps/Big.app/Contents/Info.plist",
+                 ["CFBundleIdentifier": "com.big.app", "Filler": String(repeating: "x", count: 2 << 20)])
+    let idx = AppsIndex.build(roots: [fx.root.path + "/Apps"], readTeamIDs: false)
+    #expect(idx.app(forIdentifier: "com.big.app") == nil)
+    #expect(idx.app(named: "Big")?.bundleID == "")
+}
+
+@Test func infoPlistThatIsAFifoDoesNotBlock() throws {   // #64
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.dir("Apps/Pipe.app/Contents")
+    let fifo = fx.root.path + "/Apps/Pipe.app/Contents/Info.plist"
+    #expect(mkfifo(fifo, 0o644) == 0)
+    let done = DispatchSemaphore(value: 0)
+    nonisolated(unsafe) var built: AppsIndex?
+    Thread.detachNewThread {
+        built = AppsIndex.build(roots: [fx.root.path + "/Apps"], readTeamIDs: false)
+        done.signal()
+    }
+    if done.wait(timeout: .now() + 5) == .timedOut {
+        Issue.record("the build blocked on a FIFO Info.plist")
+        let writer = open(fifo, O_WRONLY | O_NONBLOCK)   // let the blocked reader go
+        if writer >= 0 { close(writer) }
+        _ = done.wait(timeout: .now() + 5)
+        return
+    }
+    #expect(built?.app(named: "Pipe")?.bundleID == "")
+}
+
+@Test func infoPlistLinkedToADeviceIsNotRead() throws {   // #64: /dev/zero would read forever
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.dir("Apps/Zero.app/Contents")
+    try FileManager.default.createSymbolicLink(atPath: fx.root.path + "/Apps/Zero.app/Contents/Info.plist",
+                                               withDestinationPath: "/dev/zero")
+    let idx = AppsIndex.build(roots: [fx.root.path + "/Apps"], readTeamIDs: false)
+    #expect(idx.app(named: "Zero")?.bundleID == "")
+}

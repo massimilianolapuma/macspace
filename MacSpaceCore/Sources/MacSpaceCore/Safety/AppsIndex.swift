@@ -50,7 +50,9 @@ public struct AppsIndex: Sendable {
         var byVendor: [String: AppRecord] = [:]
         for record in records {
             let id = Self.lower(record.bundleID)
-            if !id.isEmpty {   // "" means "no bundle ID": never reachable through identifier lookups
+            // "" means "no bundle ID": never reachable through identifier lookups. Nor is an ID
+            // longer than any real one: its dot-prefixes would cost O(n²) in its length (#60).
+            if !id.isEmpty, id.utf8.count <= Self.maxIdentifierLength {
                 if byID[id] == nil { byID[id] = record }
                 for prefix in Self.dotPrefixes(of: id) where byIDPrefix[prefix] == nil {
                     byIDPrefix[prefix] = record
@@ -192,6 +194,12 @@ public struct AppsIndex: Sendable {
 
     // MARK: - Helpers
 
+    /// Longest bundle ID indexed (the length of a file name; real ones are far shorter).
+    static let maxIdentifierLength = 255
+
+    /// Largest Info.plist read (real ones are a few KB).
+    static let maxInfoPlistBytes = 1 << 20
+
     /// ASCII-only lowercase (`SafetyPaths.key`), so lookups never depend on Unicode case folding.
     private static func lower(_ string: String) -> String { SafetyPaths.key(string) }
 
@@ -249,20 +257,48 @@ public struct AppsIndex: Sendable {
         var displayName: String?
     }
 
-    /// Reads `Contents/Info.plist` (or a flat `Info.plist`) of the bundle at `path`.
+    /// Reads `Contents/Info.plist` (or a flat `Info.plist`) of the bundle at `path`. Bundles
+    /// come from Spotlight too, from anywhere on the disk, so the file must be a regular file of
+    /// at most `maxInfoPlistBytes` (#64), and a bundle ID longer than `maxIdentifierLength` is
+    /// dropped (#60).
     private static func readInfo(bundle path: String) -> BundleInfo? {
         for candidate in [path + "/Contents/Info.plist", path + "/Info.plist"] {
-            guard let data = FileManager.default.contents(atPath: candidate),
+            guard let data = readSmallFile(candidate),
                   let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
                   let dict = plist as? [String: Any] else { continue }
             func string(_ key: String) -> String? {
                 guard let value = dict[key] as? String, !value.isEmpty else { return nil }
                 return value
             }
-            return BundleInfo(id: string("CFBundleIdentifier"), name: string("CFBundleName"),
-                              displayName: string("CFBundleDisplayName"))
+            return BundleInfo(id: string("CFBundleIdentifier").flatMap { $0.utf8.count <= maxIdentifierLength ? $0 : nil },
+                              name: string("CFBundleName"), displayName: string("CFBundleDisplayName"))
         }
         return nil
+    }
+
+    /// The bytes of a regular file of at most `maxInfoPlistBytes`; nil for anything else (a
+    /// FIFO, a device, a directory, a bigger file). `O_NONBLOCK` keeps a FIFO from blocking the
+    /// open; the type is then checked on the open file, so a swap after the check changes nothing.
+    private static func readSmallFile(_ path: String) -> Data? {
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return nil }
+        defer { close(fd) }
+        var info = stat()
+        guard fstat(fd, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
+              info.st_size <= maxInfoPlistBytes else { return nil }
+        var data = Data(count: Int(info.st_size))
+        var filled = 0
+        let ok = data.withUnsafeMutableBytes { buffer -> Bool in
+            while filled < buffer.count {
+                let n = read(fd, buffer.baseAddress! + filled, buffer.count - filled)
+                if n < 0, errno == EINTR { continue }
+                guard n > 0 else { return n == 0 }
+                filled += n
+            }
+            return true
+        }
+        guard ok else { return nil }
+        return data.prefix(filled)
     }
 
     private struct Embedded {
