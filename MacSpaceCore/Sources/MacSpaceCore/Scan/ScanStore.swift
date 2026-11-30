@@ -44,6 +44,9 @@ public actor ScanStore {
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
     /// out).
     var unverifiedDirectories: Set<NodeID> = []
+    /// One folder's children in `children(of:)` order, for `childPage` (#55): sorted once per folder
+    /// state, so the list's later pages cost no new sort.
+    var childOrder: ChildOrderCache?
 
     /// Called by `Scanner.scan(into:)` when it ends, normally or cancelled (tests that fill a store
     /// by hand call it themselves): records the devices the scan was confined to and the
@@ -225,6 +228,35 @@ public actor ScanStore {
         return tree.largestChildren(of: id, limit: limit).map { stamped(tree.row($0)) }
     }
 
+    /// The number of children of `id`; 0 for an ID that is not in this tree.
+    public func childCount(of id: NodeID) -> Int {
+        guard contains(id) else { return 0 }
+        var count = 0
+        tree.forEachChild(of: id) { _ in count += 1 }
+        return count
+    }
+
+    /// Rows `offset ..< offset + limit` of `id`'s children in `children(of:)` order (the list's
+    /// order: size descending, then name), with their verdicts, and how many children it has in
+    /// all ("Mostra tutti", #55). The order is sorted once and kept while the folder is unchanged.
+    public func childPage(of id: NodeID, offset: Int, limit: Int) -> ChildPage {
+        guard contains(id) else { return ChildPage(rows: [], verdicts: [:], total: 0) }
+        let key = ChildOrderCache.Key(folder: id, nodes: tree.count, size: tree.size(id))
+        if childOrder?.key != key { childOrder = ChildOrderCache(key: key, order: tree.children(of: id)) }
+        let order = childOrder?.order ?? []
+        let start = max(0, min(offset, order.count))
+        let end = min(order.count, start + max(0, limit))
+        var verdicts: [NodeID: SafetyVerdict] = [:]
+        let rows = order[start..<end].map { id -> NodeRow in
+            let verdict = judged(id)
+            verdicts[id] = verdict
+            var row = tree.row(id)
+            row.safety = verdict.level
+            return row
+        }
+        return ChildPage(rows: rows, verdicts: verdicts, total: order.count)
+    }
+
     /// Bytes per age bucket below `id`, non-zero entries only.
     public func ageTotals(of id: NodeID) -> [AgeBucket: UInt64] { tree.ageTotals(id) }
 
@@ -334,4 +366,26 @@ public actor ScanStore {
         let device: Int32
         let inode: UInt64
     }
+}
+
+/// A page of a folder's children for the list (`ScanStore.childPage`).
+public struct ChildPage: Sendable {
+    public let rows: [NodeRow]
+    /// The verdict of every row, whose `safety` is that verdict's level.
+    public let verdicts: [NodeID: SafetyVerdict]
+    /// How many children the folder has in all.
+    public let total: Int
+}
+
+/// `ScanStore.childOrder`: valid while the tree has as many nodes (an insert adds some) and the
+/// folder weighs the same (a move to the Trash, an eviction or any size change below it changes that).
+struct ChildOrderCache {
+    struct Key: Equatable {
+        let folder: NodeID
+        let nodes: Int
+        let size: UInt64
+    }
+
+    let key: Key
+    let order: [NodeID]
 }
