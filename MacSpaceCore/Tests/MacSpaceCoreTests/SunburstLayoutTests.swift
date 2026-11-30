@@ -141,3 +141,13 @@ private func tree(_ sizes: [UInt64]) -> FileTree {
     let other = try #require(segs.first { $0.node == nil })
     #expect(other.otherCount == 100 && other.category == .other && other.lastUsed == 199)
 }
+
+@Test func segmentsCarryNodeKind() throws {
+    let t = FileTree(rootName: "r", rootPath: "/r")
+    let d = t.addChild(of: 0, name: "d", kind: .directory, allocatedSize: 0)
+    t.addChild(of: d, name: "a", kind: .file, allocatedSize: 100)
+    let f = t.addChild(of: 0, name: "c", kind: .file, allocatedSize: 100)
+    let segs = SunburstLayout.compute(tree: t, center: 0)
+    #expect(try #require(segs.first { $0.node == d }).kind == .directory)
+    #expect(try #require(segs.first { $0.node == f }).kind == .file)
+}

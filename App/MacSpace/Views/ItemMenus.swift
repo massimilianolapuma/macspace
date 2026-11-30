@@ -31,7 +31,7 @@ struct ChartContextMenu: View {
         switch target {
         case .nothing: EmptyView()
         case .center: CenterContextMenu(model: model, acted: acted)
-        case let .node(node, hasChildren):
+        case let .node(node, hasChildren, _):
             NodeContextMenu(model: model, node: node, hasChildren: hasChildren, acted: acted)
         }
     }

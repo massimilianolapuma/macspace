@@ -32,7 +32,7 @@ private enum ReferenceSunburstLayout {
                 let row = tree.row(child)
                 result.append(ArcSegment(id: "\(child)", node: child, parent: parent, depth: ringDepth,
                                          startAngle: cursor, endAngle: childEnd, size: size,
-                                         name: row.name, otherCount: 0, flags: row.flags,
+                                         name: row.name, otherCount: 0, flags: row.flags, kind: row.kind,
                                          hasChildren: row.hasChildren, category: row.category,
                                          lastUsed: row.lastUsed, ageBucket: row.ageBucket))
                 if ringDepth < depth, tree.kind(child) == .directory {
@@ -61,7 +61,7 @@ private enum ReferenceSunburstLayout {
                 let row = tree.row(child)
                 result.append(ArcSegment(id: "\(child)", node: child, parent: parent, depth: ringDepth,
                                          startAngle: cursor, endAngle: snapped(cursor + span * Double(otherSize) / parentSize),
-                                         size: otherSize, name: row.name, otherCount: 0, flags: row.flags,
+                                         size: otherSize, name: row.name, otherCount: 0, flags: row.flags, kind: row.kind,
                                          hasChildren: row.hasChildren, category: row.category,
                                          lastUsed: row.lastUsed, ageBucket: row.ageBucket))
             } else if otherCount > 1 {

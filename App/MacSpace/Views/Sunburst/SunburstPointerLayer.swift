@@ -109,7 +109,10 @@ struct SunburstPointerLayer: View {
             chartHoveredID = segment?.id
             let menu: ChartMenuTarget = switch target {
             case .center: .center
-            case let .segment(segment): segment.node.map { .node($0, hasChildren: segment.hasChildren) } ?? .nothing
+            case let .segment(segment): segment.node.map {
+                .node($0, hasChildren: segment.hasChildren,
+                      preview: PreviewRules.availability(kind: segment.kind, flags: segment.flags))
+            } ?? .nothing
             case .none: .nothing
             }
             updateMenuTarget(.hovered(menu))

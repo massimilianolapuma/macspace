@@ -16,7 +16,8 @@ extension ScanStore {
             guard verdict.level == .safe || verdict.level == .caution, reasons.contains(verdict.reason),
                   seen.insert(id).inserted else { return nil }
             return SuggestionItem(id: id, name: tree.name(id), path: tree.path(of: id),
-                                  size: tree.size(id), verdict: verdict)
+                                  size: tree.size(id), verdict: verdict,
+                                  preview: PreviewRules.availability(kind: tree.kind(id), flags: flags))
         }
         func children(ofFolder path: String, reasons: Set<SafetyReason>) -> [SuggestionItem] {
             guard let folder = tree.node(atPath: path) else { return [] }
