@@ -20,6 +20,21 @@ struct FinderMenuItems: View {
     }
 }
 
+/// "Anteprima" (#52): the Quick Look panel; disabled for a file only in the cloud (a preview could
+/// download it), absent for folders and packages.
+struct PreviewMenuItem: View {
+    let availability: PreviewAvailability
+    let open: () -> Void
+
+    var body: some View {
+        switch availability {
+        case .available: Button("Anteprima", action: open)
+        case .cloudOnly: Button("Anteprima (solo nel cloud)", action: open).disabled(true)
+        case .hidden: EmptyView()
+        }
+    }
+}
+
 /// A chart's context menu for its target (`ChartMenuTarget`); nothing for merged elements and empty
 /// space. `acted` runs after any of its items.
 struct ChartContextMenu: View {
@@ -31,8 +46,8 @@ struct ChartContextMenu: View {
         switch target {
         case .nothing: EmptyView()
         case .center: CenterContextMenu(model: model, acted: acted)
-        case let .node(node, hasChildren):
-            NodeContextMenu(model: model, node: node, hasChildren: hasChildren, acted: acted)
+        case let .node(node, hasChildren, preview):
+            NodeContextMenu(model: model, node: node, hasChildren: hasChildren, preview: preview, acted: acted)
         }
     }
 }
@@ -60,6 +75,8 @@ struct NodeContextMenu: View {
     let model: ScanModel
     let node: NodeID
     let hasChildren: Bool
+    /// Its "Anteprima"; with others selected, it previews theirs too, starting with `node`.
+    let preview: PreviewAvailability
     var acted: () -> Void = {}
 
     var body: some View {
@@ -72,6 +89,10 @@ struct NodeContextMenu: View {
             acted()
         }
         Divider()
+        PreviewMenuItem(availability: preview) {
+            model.preview(targets, clicked: node)
+            acted()
+        }
         if targets.count == 1, hasChildren {
             Button("Apri") {
                 model.drill(into: node)
@@ -101,11 +122,16 @@ struct SuggestionRowMenu: View {
     let model: ScanModel
     let item: SuggestionItem
     let kind: SuggestionKind
+    /// The section's items: "Anteprima"'s arrows move between those it can show.
+    let section: [SuggestionItem]
 
     var body: some View {
         let ticked = model.isTicked(item)
         FinderMenuItems(count: 1) { model.revealInFinder(paths: [item.path]) } copy: { model.copyPaths(paths: [item.path]) }
         Divider()
+        PreviewMenuItem(availability: item.preview) {
+            model.preview(paths: section.filter { $0.preview == .available }.map(\.path), clicked: item.path)
+        }
         Button("Mostra nel grafico") { model.reveal(item.id) }
         Button { model.setTicked(item, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
         Divider()
@@ -130,6 +156,11 @@ struct DuplicateRowMenu: View {
         let ticked = model.isTicked(copy, in: group)
         FinderMenuItems(count: 1) { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
         Divider()
+        // Copies are files on this Mac (the search skips cloud-only ones); the arrows move
+        // between the group's copies.
+        PreviewMenuItem(availability: .available) {
+            model.preview(paths: group.copies.map(\.path), clicked: copy.path)
+        }
         Button("Mostra nel grafico") { model.reveal(copy.node) }
         Button { model.setTicked(copy, in: group, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
             .disabled(!model.canToggle(copy, in: group))

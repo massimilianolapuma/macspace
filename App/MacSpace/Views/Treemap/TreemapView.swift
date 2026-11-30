@@ -84,6 +84,7 @@ struct TreemapView: View {
                     .chartOpenAction(node: tile.node, hasChildren: tile.hasChildren) { model.drill(into: $0) }
                     .selectionAction(node: tile.node, model: model)
                     .finderActions(node: tile.node, model: model)
+                    .previewAction(node: tile.node, kind: tile.kind, flags: tile.flags, model: model)
             }
         }
     }

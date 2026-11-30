@@ -6,7 +6,8 @@ public enum ChartMenuTarget: Sendable, Equatable {
     case nothing
     /// The sunburst's center disc: the folder shown, whichever it is.
     case center
-    case node(NodeID, hasChildren: Bool)
+    /// An element; `preview` is whether its "Anteprima" is offered (#52).
+    case node(NodeID, hasChildren: Bool, preview: PreviewAvailability)
 
     public enum Event: Sendable, Equatable {
         /// The pointer moved over `target` (`.nothing`: a merged element or empty space).
@@ -24,7 +25,7 @@ public enum ChartMenuTarget: Sendable, Equatable {
         case let .hovered(target): target
         case .hoverEnded: self
         case let .chartChanged(shown):
-            if case let .node(node, _) = self, !shown.contains(node) { .nothing } else { self }
+            if case let .node(node, _, _) = self, !shown.contains(node) { .nothing } else { self }
         case .menuActed: .nothing
         }
     }

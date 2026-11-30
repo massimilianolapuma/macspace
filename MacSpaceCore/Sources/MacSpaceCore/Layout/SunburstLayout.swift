@@ -14,6 +14,8 @@ public struct ArcSegment: Sendable, Hashable, Identifiable {
     /// Number of merged siblings; > 0 only for "altri".
     public var otherCount: Int
     public var flags: NodeFlags
+    /// The node's kind; `.file` for "altri".
+    public var kind: NodeKind
     /// Whether the node has children to drill into; always false for "altri".
     public var hasChildren: Bool
     /// The node's dominant category; `.other` for "altri".
@@ -28,7 +30,7 @@ public struct ArcSegment: Sendable, Hashable, Identifiable {
 
     public init(id: String, node: NodeID?, parent: NodeID, depth: Int, startAngle: Double,
                 endAngle: Double, size: UInt64, name: String, otherCount: Int,
-                flags: NodeFlags = [], hasChildren: Bool = false,
+                flags: NodeFlags = [], kind: NodeKind = .file, hasChildren: Bool = false,
                 category: FileCategory = .other, lastUsed: UInt32 = 0, ageBucket: AgeBucket = .unknown,
                 safety: SafetyLevel = .normal) {
         self.id = id
@@ -41,6 +43,7 @@ public struct ArcSegment: Sendable, Hashable, Identifiable {
         self.name = name
         self.otherCount = otherCount
         self.flags = flags
+        self.kind = kind
         self.hasChildren = hasChildren
         self.category = category
         self.lastUsed = lastUsed
@@ -106,7 +109,7 @@ public enum SunburstLayout {
                 let row = tree.row(child)
                 result.append(ArcSegment(id: "\(child)", node: child, parent: parent, depth: ringDepth,
                                          startAngle: cursor, endAngle: childEnd, size: size,
-                                         name: row.name, otherCount: 0, flags: row.flags,
+                                         name: row.name, otherCount: 0, flags: row.flags, kind: row.kind,
                                          hasChildren: row.hasChildren, category: row.category,
                                          lastUsed: row.lastUsed, ageBucket: row.ageBucket))
                 if ringDepth < depth, tree.kind(child) == .directory {
@@ -120,7 +123,7 @@ public enum SunburstLayout {
                 let row = tree.row(child)
                 result.append(ArcSegment(id: "\(child)", node: child, parent: parent, depth: ringDepth,
                                          startAngle: cursor, endAngle: snapped(cursor + span * Double(otherSize) / parentSize),
-                                         size: otherSize, name: row.name, otherCount: 0, flags: row.flags,
+                                         size: otherSize, name: row.name, otherCount: 0, flags: row.flags, kind: row.kind,
                                          hasChildren: row.hasChildren, category: row.category,
                                          lastUsed: row.lastUsed, ageBucket: row.ageBucket))
             } else if otherCount > 1 {
