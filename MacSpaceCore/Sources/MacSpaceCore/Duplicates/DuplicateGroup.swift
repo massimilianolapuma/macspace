@@ -34,6 +34,10 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public let length: UInt64
     /// The original, then the other copies in path order, foreign ones last.
     public let copies: [DuplicateCopy]
+    /// The group's identity for the search's life (#80): its original's node at the search, kept
+    /// when a trash re-picks the original, so the group stays the same row (and stays open). No
+    /// other group can hold that node, so two groups never share it.
+    public let id: NodeID
     private let home: String
 
     /// Picks the original by the owner's rule B: a copy outside `<home>/Downloads` and
@@ -41,6 +45,10 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     /// A foreign copy (`FileAttributes.isForeign`, #62) comes after every other: its place and
     /// creation date are another user's to choose, so it is the original only when all are foreign.
     public init(length: UInt64, copies: [DuplicateCopy], home: String) {
+        self.init(length: length, copies: copies, home: home, id: nil)
+    }
+
+    private init(length: UInt64, copies: [DuplicateCopy], home: String, id: NodeID?) {
         precondition(!copies.isEmpty, "DuplicateGroup: no copies")
         self.length = length
         self.home = home
@@ -54,10 +62,10 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
         let others = copies.filter { $0.node != original.node }
         self.copies = [original] + others.filter { !$0.record.isForeign }.sorted { $0.path < $1.path }
             + others.filter(\.record.isForeign).sorted { $0.path < $1.path }
+        self.id = id ?? original.node
     }
 
     public var original: DuplicateCopy { copies[0] }
-    public var id: NodeID { original.node }
 
     /// Which data a copy's blocks are: pure clones share it, and a volume without clone IDs makes
     /// every file its own.
@@ -86,11 +94,12 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
             && copy.level != .caution && !copy.inProject && !copy.record.hasMetadata
     }
 
-    /// The group without `nodes`, its original picked again; nil when fewer than two copies stay.
+    /// The group without `nodes`, its original picked again and its `id` kept; nil when fewer than
+    /// two copies stay.
     func removing(_ nodes: Set<NodeID>) -> DuplicateGroup? {
         let kept = copies.filter { !nodes.contains($0.node) }
         guard kept.count >= 2 else { return nil }
-        return kept.count == copies.count ? self : DuplicateGroup(length: length, copies: kept, home: home)
+        return kept.count == copies.count ? self : DuplicateGroup(length: length, copies: kept, home: home, id: id)
     }
 }
 
