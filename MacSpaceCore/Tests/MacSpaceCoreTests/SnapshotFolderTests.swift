@@ -40,9 +40,9 @@ private func files(_ url: URL) -> Set<String> {
     try Data((0..<4096).map { _ in UInt8.random(in: 0...255) }).write(to: url.appendingPathComponent("startup-disk.snapshot"))
     #expect(folder.load(.startupDisk) == nil)                       // random bytes
     #expect(!files(url).contains("startup-disk.snapshot"))
-    try folder.save(try await saved(.folder(path: "/tmp/one")))
-    folder.forgetFolder()
-    #expect(folder.load(.folder(path: "/tmp/one")) == nil)
+    try folder.save(try await saved(.folder(path: place.root.path + "/missing")))
+    folder.forgetGoneFolder()
+    #expect(folder.load(.folder(path: place.root.path + "/missing")) == nil)
 }
 
 /// Picking another folder looks for its snapshot: the last folder's stays until the new folder's
@@ -56,6 +56,50 @@ private func files(_ url: URL) -> Set<String> {
     try folder.save(try await saved(.folder(path: "/tmp/two")))
     #expect(folder.load(.folder(path: "/tmp/one")) == nil)
     #expect(folder.load(.folder(path: "/tmp/two")) != nil)
+}
+
+/// Opening another folder reads only the stored snapshot's header: a damaged payload after it is
+/// neither hashed nor decoded then, and the file stays; loading its own folder finds the damage
+/// and deletes it (#81).
+@Test func anotherFoldersSnapshotIsJudgedByItsHeader() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    try folder.save(try await saved(.folder(path: "/tmp/one")))
+    let file = url.appendingPathComponent("folder.snapshot")
+    var bytes = try Data(contentsOf: file)
+    bytes[bytes.count - 40] ^= 0xFF   // in the payload, past the header
+    try bytes.write(to: file)
+    #expect(folder.load(.folder(path: "/tmp/two")) == nil)
+    #expect(try Data(contentsOf: file) == bytes)
+    #expect(folder.load(.folder(path: "/tmp/one")) == nil)
+    #expect(!files(url).contains("folder.snapshot"))
+}
+
+/// The folder snapshot goes only when the folder it was taken of is gone: never another folder's,
+/// still there, because the remembered folder went (#81).
+@Test func forgetGoneFolderKeepsAFolderStillThere() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    try place.dir("there")
+    let there = place.root.appendingPathComponent("there").path
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    try folder.save(try await saved(.folder(path: there)))
+    folder.forgetGoneFolder()
+    #expect(folder.load(.folder(path: there)) != nil)
+}
+
+/// A folder snapshot of a folder deleted since goes at launch, whoever it was the last of: it
+/// holds every file name of that folder (#81).
+@Test func forgetGoneFolderDropsAFolderDeletedSince() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let gone = place.root.appendingPathComponent("gone").path
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    try folder.save(try await saved(.startupDisk))
+    try folder.save(try await saved(.folder(path: gone)))
+    folder.forgetGoneFolder()
+    #expect(files(url) == ["startup-disk.snapshot"])
 }
 
 @Test func saveIsAtomic() async throws {
@@ -114,7 +158,7 @@ private func victim(in place: Fixture) throws -> URL {
     try FileManager.default.createSymbolicLink(at: url, withDestinationURL: victim)
     let folder = SnapshotFolder(url: url)
     #expect(folder.load(.startupDisk) == nil)
-    folder.forgetFolder()
+    folder.forgetGoneFolder()
     try folder.save(try await saved(.startupDisk))
     #expect(files(victim) == [".keep.tmp", "folder.snapshot", "startup-disk.snapshot"])
     #expect(try Data(contentsOf: victim.appendingPathComponent("startup-disk.snapshot")) == Data([3]))
