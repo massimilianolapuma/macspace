@@ -156,7 +156,7 @@ extension ScanModel {
         // live environment and moves in one actor call, so no queued update can slip in between.
         // Copies from the duplicates section: the store keeps one of each group (#42).
         let keeping = groups
-        let outcome = await store.trash(Set(ids), environment: live, actions: SystemDiskActions(),
+        let outcome = await store.trash(Set(ids), environment: live, actions: dependencies.diskActions,
                                         packages: SystemPackageProbe(),
                                         // MacSpace's own descriptors (scan, estimates) never hold an item back.
                                         openFiles: { OpenFileSet.current(excludingOwnProcess: true) },
