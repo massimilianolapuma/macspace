@@ -753,6 +753,12 @@ final class ScanModel {
     /// when the history cannot vouch for it. When it ends, its store replaces the shown one
     /// (`swap`); when it is cancelled, the shown tree stays.
     private func update(_ target: ScanTarget, from saved: SavedScan?, full: Bool) async {
+        // However it ends (a request that replaces it cancels it and waits for it, `startTask`),
+        // nothing says an update runs any more (#81).
+        defer {
+            update = nil
+            updateProgress = nil
+        }
         let (rootPath, rootName) = Self.root(of: target)
         let boundary = Self.boundary(of: target, rootPath: rootPath)
         let startedAt = Date.now

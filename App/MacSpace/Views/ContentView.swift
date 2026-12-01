@@ -332,11 +332,12 @@ struct ContentView: View {
         UserDefaults.standard.set(value, forKey: lastTargetKey)
     }
 
-    /// The remembered folder is gone: its snapshot goes too, and the startup disk is remembered.
+    /// The folder snapshot goes when the folder it was taken of is gone (whichever folder it is,
+    /// never another still there, #81); the remembered folder gone, the startup disk is remembered.
     private func forgetMissingFolder() {
+        SnapshotFolder.standard.forgetGoneFolder()
         guard let path = UserDefaults.standard.string(forKey: Self.lastTargetKey), path != "startupDisk",
               !FileManager.default.fileExists(atPath: path) else { return }
-        SnapshotFolder.standard.forgetFolder()
         Self.remember(.startupDisk)
     }
 
