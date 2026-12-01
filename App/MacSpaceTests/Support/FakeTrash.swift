@@ -20,7 +20,7 @@ final class FakeTrash: DiskActions {
 
     func moveToTrash(_ path: String) throws -> String? {
         log.withLock { $0.append(path) }
-        let destination = trash.path(percentEncoded: false) + "/" + (path as NSString).lastPathComponent
+        let destination = trash.appending(path: (path as NSString).lastPathComponent).path(percentEncoded: false)
         guard rename(path, destination) == 0 else {
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
         }

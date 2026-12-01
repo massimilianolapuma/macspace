@@ -38,9 +38,42 @@ struct SupportTests {
         let answers = await Task.detached {
             gate.changes(since: ChangeBaseline(eventID: 1, deviceUUIDs: [:]), under: ["/x"], devices: [:], within: nil)
         }.value
-        #expect(clock.now - began < .seconds(2))
+        let elapsed = clock.now - began
+        // It held for its whole timeout, a fraction of a second too, and no longer.
+        #expect(elapsed >= .milliseconds(100))
+        #expect(elapsed < .seconds(2))
         #expect(gate.asked)
+        #expect(gate.timedOut)
         #expect(answers == ["/x": .folders([])])
+    }
+
+    @Test func openReleasesAWaitingCall() async throws {
+        let gate = GatedChangeHistory(timeout: .seconds(30))
+        // Off the test's own thread: `changes` blocks.
+        let waiting = Task.detached {
+            gate.changes(since: ChangeBaseline(eventID: 1, deviceUUIDs: [:]), under: ["/x"], devices: [:], within: nil)
+        }
+        try await waitUntil { gate.asked }
+        let clock = ContinuousClock()
+        let opened = clock.now
+        gate.open()
+        let answers = await waiting.value
+        // Promptly, long before the timeout.
+        #expect(clock.now - opened < .seconds(2))
+        #expect(!gate.timedOut)
+        #expect(answers == ["/x": .folders([])])
+    }
+
+    @Test func fakeTrashMovesIntoItsFolderAndReturnsACleanPath() throws {
+        let folder = try ThrowawayFolder()
+        let file = try folder.file("sub/a.bin", bytes: 16).path(percentEncoded: false)
+        let trash = FakeTrash(trash: folder.trash)
+        let trashed = try #require(try trash.moveToTrash(file))
+        #expect(trashed == folder.trash.path(percentEncoded: false) + "a.bin")
+        #expect(!trashed.contains("//"))
+        #expect(FileManager.default.fileExists(atPath: trashed))
+        #expect(!FileManager.default.fileExists(atPath: file))
+        #expect(trash.moved == [file])
     }
 
     /// The host these tests run in stays inert: `ContentView` in a window would read and write the
