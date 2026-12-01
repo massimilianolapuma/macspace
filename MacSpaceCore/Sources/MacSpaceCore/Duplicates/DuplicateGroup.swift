@@ -78,7 +78,7 @@ public struct DuplicateGroup: Sendable, Equatable, Identifiable {
     public var isCloneOnly: Bool { Set(copies.map(Self.blocks)).count == 1 }
 
     /// Every copy is foreign (#62): the original is too, so the Trash guard keeps them all.
-    private var isAllForeign: Bool { original.record.isForeign }
+    public var isAllForeign: Bool { original.record.isForeign }
 
     /// Space that keeping one copy of each distinct data would free: the length for each but one;
     /// none for a group of foreign copies only, which the Trash guard never lets go.

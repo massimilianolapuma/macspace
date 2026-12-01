@@ -50,7 +50,7 @@ public struct DuplicateTicks: Sendable, Equatable {
     /// own copies is unticked, the original is (in a group of foreign copies only, every copy).
     private mutating func keepOneCopy(in search: DuplicateSearch) {
         for group in search.groups where !keepsOwnCopy(group) {
-            if group.original.record.isForeign {
+            if group.isAllForeign {
                 for copy in group.copies where isTicked(copy, in: group) { choices[copy.node] = false }
             } else {
                 choices[group.original.node] = false
@@ -69,7 +69,8 @@ public struct DuplicateTicks: Sendable, Equatable {
         search.groups.flatMap { group in group.copies.filter { isTicked($0, in: group) } }
     }
 
-    /// The footer checkbox's state (#45), over every copy of every group.
+    /// The footer checkbox's state (#45), over every copy of every group. It is never `.all`: one
+    /// copy of each group always stays.
     public func bulkState(of search: DuplicateSearch) -> BulkTick.State {
         let copies = search.groups.reduce(0) { $0 + $1.copies.count }
         return BulkTick.state(ticked: ticked(in: search).count, of: copies)
