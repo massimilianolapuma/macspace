@@ -4,19 +4,10 @@ import QuickLook
 import SwiftUI
 
 struct ContentView: View {
-    @State private var model = ScanModel()
-    /// What to scan; the last one used, across launches (`lastTargetKey`).
-    @State private var target: ScanTarget = Self.rememberedFolder().map { .folder($0.url) } ?? .startupDisk
-    /// The folder picked with "Scegli cartella…" and its display name, resolved once.
-    @State private var chosenFolder: (url: URL, name: String)? = Self.rememberedFolder()
+    @State private var model: ScanModel
+    /// What to scan, the chosen folder and the mounted volumes, for `model` (`TargetModel`).
+    @State private var targets: TargetModel
     @State private var choosingFolder = false
-    /// Mounted volumes the user can browse (external disks and the like), read off the main actor
-    /// (a slow network share would stall it) whenever `volumesRevision` moves: at launch, and as
-    /// volumes come, go and are renamed.
-    @State private var volumes: [MountedVolume] = []
-    @State private var volumesRevision = 0
-    /// The next target change is the app's own (a volume ejected or renamed): it starts no scan.
-    @State private var switchingQuietly = false
     @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
@@ -38,6 +29,12 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The chart's opacity while a navigation has not landed.
     static let waitingOpacity = 0.6
+
+    init() {
+        let model = ScanModel()
+        _model = State(initialValue: model)
+        _targets = State(initialValue: TargetModel(scan: model))
+    }
 
     var body: some View {
         content
@@ -70,7 +67,8 @@ struct ContentView: View {
                                           max: WindowLayout.inspectorMaxWidth)
             }
             .focusedSceneValue(\.goUp, canGoUp ? GoUpAction(model: model) : nil)
-            .focusedSceneValue(\.fullScan, canFullScan ? FullScanAction(model: model, safety: safety, target: target) : nil)
+            .focusedSceneValue(\.fullScan, canFullScan
+                ? FullScanAction(model: model, safety: safety, target: targets.target) : nil)
             .focusedSceneValue(\.revealInFinder, canReveal ? RevealAction(model: model) : nil)
             .modifier(QuickLookPanel(model: model, enabled: canReveal))
             .background {
@@ -96,52 +94,22 @@ struct ContentView: View {
                 model.updateEnvironment(safety.environment)
             }
             .task { safety.start() }
-            .task(id: volumesRevision) {
-                let read = await Task.detached(priority: .userInitiated) { MountedVolume.read() }.value
-                guard !Task.isCancelled else { return }
-                volumes = read
-            }
+            .task { targets.readVolumes() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-                volumesRevision += 1
+                targets.volumeMounted()
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) {
-                volumeUnmounted($0)
-                volumesRevision += 1
+                targets.volumeUnmounted($0.userInfo ?? [:])
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didRenameVolumeNotification)) {
-                volumeRenamed($0)
-                volumesRevision += 1
+                targets.volumeRenamed($0.userInfo ?? [:])
             }
-            .task {
-                // The last target reopens from its snapshot, refreshed out of sight; without one,
-                // the window waits for "Analizza" as on a first launch.
-                forgetMissingFolder()
-                model.open(target, scanIfMissing: false)
-            }
+            .task { targets.openLastTarget() }
             .navigationTitle(Text(verbatim: model.breadcrumb.last?.name ?? "MacSpace"))
             .toolbar(removing: .title)
             .toolbar { toolbar }
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-                if case let .success(url) = result {
-                    // "/" is the startup disk, which has its own entry.
-                    if TargetMenu.isStartupDisk(url.path(percentEncoded: false)) {
-                        target = .startupDisk
-                        return
-                    }
-                    // Resolved here, once: the toolbar reads the name on every progress update.
-                    chosenFolder = (url, ScanModel.root(of: .folder(url)).name)
-                    target = .folder(url)
-                }
-            }
-            .onChange(of: target) {
-                Self.remember(target)
-                // Its snapshot shows at once and refreshes; without one, picking another target
-                // mid-scan replaces the running scan, else nothing starts. A switch the app made
-                // itself (a volume ejected or renamed) starts nothing.
-                let running = !switchingQuietly && (model.isScanning || model.update != nil)
-                switchingQuietly = false
-                if running { safety.rebuildApps() }
-                model.open(target, scanIfMissing: running)
+                if case let .success(url) = result { targets.choose(url, replacingScan: safety.rebuildApps) }
             }
             .sheet(isPresented: $showOnboarding) {
                 OnboardingView(dismiss: { showOnboarding = false })
@@ -240,9 +208,11 @@ struct ContentView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Menu {
-                Picker(selection: $target) {
+                Picker(selection: Binding { targets.target } set: {
+                    targets.select($0, replacingScan: safety.rebuildApps)
+                }) {
                     Text(verbatim: ScanModel.startupDiskName).tag(ScanTarget.startupDisk)
-                    if let chosenFolder {
+                    if let chosenFolder = targets.chosenFolder {
                         Text(verbatim: chosenFolder.name).tag(ScanTarget.folder(chosenFolder.url))
                     }
                 } label: {
@@ -250,14 +220,12 @@ struct ContentView: View {
                 }
                 .pickerStyle(.inline)
                 // The chosen volume shows once, above, as the chosen folder.
-                let listed = TargetMenu.volumes(volumes, chosen: chosenFolder?.url.path(percentEncoded: false))
+                let listed = targets.listedVolumes
                 if !listed.isEmpty {
                     Section("Volumi") {
                         ForEach(listed, id: \.path) { volume in
                             Button {
-                                let url = URL(filePath: volume.path, directoryHint: .isDirectory)
-                                chosenFolder = (url, volume.name)
-                                target = .folder(url)
+                                targets.choose(volume, replacingScan: safety.rebuildApps)
                             } label: {
                                 Label(volume.name, systemImage: "externaldrive")
                             }
@@ -267,10 +235,10 @@ struct ContentView: View {
                 Divider()
                 Button("Scegli cartella…") { choosingFolder = true }
             } label: {
-                Label(Self.shortened(targetName), systemImage: targetIcon)
+                Label(Self.shortened(targets.targetName), systemImage: targetIcon)
                     .labelStyle(.titleAndIcon)
             }
-            .help(Text(verbatim: targetName))
+            .help(Text(verbatim: targets.targetName))
         }
         ToolbarItem(placement: .status) {
             ChartKindPicker(selection: $chart)
@@ -315,97 +283,12 @@ struct ContentView: View {
         }
     }
 
-    /// Scans `target`; the installed apps are indexed again meanwhile (apps installed or removed
+    /// Scans the target; the installed apps are indexed again meanwhile (apps installed or removed
     /// since launch), keeping the previous index until the new one lands.
     /// With a snapshot of it on screen, refreshes it (only what changed since).
     private func startScan() {
         safety.rebuildApps()
-        model.open(target, scanIfMissing: true)
-    }
-
-    /// The chosen folder's path, the target's (nil: the startup disk) and the shown tree's root
-    /// (nil: none), as `TargetMenu.afterUnmount` / `afterRename` take them.
-    private var heldPaths: (chosen: String?, target: String?, shown: String?) {
-        let target: String? = if case let .folder(url) = target { url.path(percentEncoded: false) } else { nil }
-        return (chosenFolder?.url.path(percentEncoded: false), target, model.hasScan ? model.shownRootPath : nil)
-    }
-
-    /// A volume was ejected: it leaves the menu at once. A tree shown of it goes (its work stops
-    /// first, so no scan starts), the chosen folder on it goes, and a target on it falls back to the
-    /// startup disk, as at launch when the remembered folder is missing. Its snapshot stays, for
-    /// when the volume comes back.
-    private func volumeUnmounted(_ note: Notification) {
-        let held = heldPaths
-        let change = TargetMenu.afterUnmount(note.userInfo ?? [:], chosen: held.chosen, target: held.target,
-                                             shown: held.shown, volumes: volumes)
-        volumes = change.volumes
-        if change.shown == .drop { model.clear() }
-        if change.chosen == .drop { chosenFolder = nil }
-        if change.target == .drop {
-            switchingQuietly = true
-            target = .startupDisk
-        }
-    }
-
-    /// A volume was renamed: its entry takes the new path and name at once, and the chosen folder
-    /// on it moves along with its snapshot (re-keyed off the main actor), then the target, so the
-    /// snapshot shows under the new paths and refreshes. A tree shown of it whose snapshot cannot
-    /// follow goes: its paths are dead.
-    private func volumeRenamed(_ note: Notification) {
-        let held = heldPaths
-        let change = TargetMenu.afterRename(note.userInfo ?? [:], chosen: held.chosen, target: held.target,
-                                            shown: held.shown, volumes: volumes)
-        volumes = change.volumes
-        let movesShown = change.shown != .keep
-        guard case let .move(from, to) = change.chosen, let chosen = chosenFolder else {
-            if movesShown { model.clear() }
-            return
-        }
-        let movesTarget = change.target != .keep
-        // Its work reads dead paths.
-        if movesShown { model.cancel() }
-        let url = URL(filePath: to, directoryHint: .isDirectory)
-        let (rootPath, rootName) = ScanModel.root(of: .folder(url))
-        Task {
-            let moved = await Task.detached(priority: .userInitiated) {
-                SnapshotFolder.standard.moveFolder(from: from, to: rootPath, rootName: rootName)
-            }.value
-            // Another folder was chosen meanwhile.
-            guard chosenFolder?.url == chosen.url else { return }
-            if movesShown, !moved || !movesTarget { model.clear() }
-            chosenFolder = (url, rootName)
-            if movesTarget {
-                switchingQuietly = true
-                target = .folder(url)
-            }
-        }
-    }
-
-    /// Where the last target is remembered: "startupDisk", or a folder's path.
-    private static let lastTargetKey = "lastScanTarget"
-
-    /// The remembered folder, when the last target was one that still exists.
-    private static func rememberedFolder() -> (url: URL, name: String)? {
-        guard let path = UserDefaults.standard.string(forKey: lastTargetKey), path != "startupDisk",
-              !TargetMenu.isStartupDisk(path), FileManager.default.fileExists(atPath: path) else { return nil }
-        let url = URL(filePath: path, directoryHint: .isDirectory)
-        return (url, ScanModel.root(of: .folder(url)).name)
-    }
-
-    private static func remember(_ target: ScanTarget) {
-        let value = switch target {
-        case .startupDisk: "startupDisk"
-        case .folder: ScanModel.root(of: target).path
-        }
-        UserDefaults.standard.set(value, forKey: lastTargetKey)
-    }
-
-    /// The remembered folder is gone: its snapshot goes too, and the startup disk is remembered.
-    private func forgetMissingFolder() {
-        guard let path = UserDefaults.standard.string(forKey: Self.lastTargetKey), path != "startupDisk",
-              !FileManager.default.fileExists(atPath: path) else { return }
-        SnapshotFolder.standard.forgetFolder()
-        Self.remember(.startupDisk)
+        model.open(targets.target, scanIfMissing: true)
     }
 
     /// Up while the Trash confirmation or its result shows; closing it (never during a move)
@@ -443,19 +326,10 @@ struct ContentView: View {
 
     /// The toolbar's icon: the startup disk's, a volume's for a volume's root, else a folder's.
     private var targetIcon: String {
-        let chosen: String? = if case let .folder(url) = target { url.path(percentEncoded: false) } else { nil }
-        return switch TargetMenu.icon(chosen: chosen, volumes: volumes) {
+        switch targets.icon {
         case .startupDisk: "internaldrive"
         case .volume: "externaldrive"
         case .folder: "folder"
-        }
-    }
-
-    /// The target's name after resolving links, as the chart root shows it.
-    private var targetName: String {
-        switch target {
-        case .startupDisk: ScanModel.startupDiskName
-        case .folder: chosenFolder?.name ?? ""
         }
     }
 }
