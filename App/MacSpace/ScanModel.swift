@@ -201,8 +201,9 @@ final class ScanModel {
 
     /// The duplicates search: not run, running, or its result for the shown tree.
     var duplicates: DuplicatesState = .idle
-    /// Ticks the user changed in the duplicates section; every other copy follows `preselected`.
-    var duplicateTicks: [NodeID: Bool] = [:]
+    /// The duplicates section's ticks: the user's over each group's preselection, kept to what the
+    /// store's guard would move (#80).
+    var duplicateTicks = DuplicateTicks()
     /// The running search.
     @ObservationIgnored var duplicateTask: Task<Void, Never>?
     /// Bumped by each search and reset: a result, or a progress report, of an older one never lands.

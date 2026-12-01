@@ -154,7 +154,7 @@ struct SuggestionRowMenu: View {
 }
 
 /// A duplicate copy row: its copy alone. The Trash goes with its group, so the store keeps one
-/// copy of it; the last unticked copy cannot be ticked.
+/// copy of it; the last unticked copy of the user's own cannot be ticked.
 struct DuplicateRowMenu: View {
     let model: ScanModel
     let copy: DuplicateCopy

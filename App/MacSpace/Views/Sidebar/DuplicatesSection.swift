@@ -278,7 +278,8 @@ private struct DuplicateGroupRows: View {
     }
 }
 
-/// One copy: its tick (disabled on the last unticked one) and where it is; a click shows it.
+/// One copy: its tick (disabled on the last unticked copy of the user's own), where it is and its
+/// role; a click shows it.
 private struct DuplicateCopyRow: View {
     let model: ScanModel
     let group: DuplicateGroup
@@ -289,12 +290,14 @@ private struct DuplicateCopyRow: View {
     var body: some View {
         let ticked = model.isTicked(copy, in: group)
         let enabled = model.canToggle(copy, in: group)
+        let role = group.role(of: copy)
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Toggle(isOn: Binding(get: { ticked }, set: { model.setTicked(copy, in: group, $0) })) { EmptyView() }
                 .toggleStyle(.checkbox)
                 .labelsHidden()
                 .disabled(!enabled)
-                .help(enabled ? Text(verbatim: "") : Text("Almeno una copia resta"))
+                .help(enabled ? Text(verbatim: "")
+                      : group.isAllForeign ? Text("Modificabili da altri: restano tutte") : Text("Almeno una copia resta"))
                 .frame(width: WindowLayout.rowSlot)
                 .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot)
                 .accessibilityHidden(true)
@@ -304,10 +307,13 @@ private struct DuplicateCopyRow: View {
                         .lineLimit(1)
                         .truncationMode(.head)
                         .foregroundStyle(FusionPalette.primaryText(scheme))
-                    if copy.node == group.original.node {
-                        Text("(originale)")
+                    if let label = Self.roleLabel(role) {
+                        Text(verbatim: label)
                             .foregroundStyle(FusionPalette.secondaryText(scheme))
                             .fixedSize()
+                            .help(role == .foreign
+                                  ? Text("Un altro utente può modificarla o rimuoverla: non conta come la copia che resta")
+                                  : Text(verbatim: copy.path))
                     }
                     Spacer(minLength: 0)
                 }
@@ -330,7 +336,7 @@ private struct DuplicateCopyRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath)))
         .accessibilityValue(Text(verbatim: [ticked ? String(localized: "Spuntato") : String(localized: "Non spuntato"),
-                                            copy.node == group.original.node ? String(localized: "(originale)") : nil]
+                                            Self.roleLabel(role)]
             .compactMap { $0 }.joined(separator: ", ")))
         .accessibilityAddTraits(.isToggle)
         .accessibilityAction(named: ticked ? Text("Togli la spunta") : Text("Spunta")) {
@@ -339,6 +345,15 @@ private struct DuplicateCopyRow: View {
         .finderActions { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
         .previewAction(.available) { model.preview(paths: [copy.path], clicked: copy.path) }
         .contextMenu { DuplicateRowMenu(model: model, copy: copy, group: group) }
+    }
+
+    /// The role's label after the path, also read by VoiceOver.
+    static func roleLabel(_ role: DuplicateCopyRole) -> String? {
+        switch role {
+        case .original: String(localized: "(originale)")
+        case .foreign: String(localized: "(modificabile da altri)")
+        case .copy: nil
+        }
     }
 
     /// The path as the Finder names it (localized folder names), from the analysed folder when it

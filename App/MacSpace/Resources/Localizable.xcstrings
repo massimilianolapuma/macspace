@@ -78,6 +78,9 @@
         }
       }
     },
+    "(modificabile da altri)" : {
+
+    },
     "(originale)" : {
 
     },
@@ -526,6 +529,9 @@
     "Memoria virtuale" : {
 
     },
+    "Modificabili da altri: restano tutte" : {
+
+    },
     "Mostra %@ nel Cestino" : {
 
     },
@@ -885,6 +891,9 @@
 
     },
     "un altro" : {
+
+    },
+    "Un altro utente può modificarla o rimuoverla: non conta come la copia che resta" : {
 
     },
     "Un'altra voce" : {
