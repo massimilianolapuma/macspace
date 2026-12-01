@@ -772,10 +772,13 @@ final class ScanModel {
             let now = UInt32(clamping: Int64(startedAt.timeIntervalSince1970))
             let devices = boundary.allowedDevices
             // A whole day's history can take seconds to replay (measured: 8–9 s for 70 k events).
-            let start = await Task.detached(priority: .userInitiated) {
+            // Cancelling this refresh cancels the query, which then ends at once instead of at its
+            // timeout: the request that cancelled it does not wait for it (#81).
+            let query = Task.detached(priority: .userInitiated) {
                 saved.refreshStart(now: now, rootInode: rootInode, hasFullDiskAccess: fullDiskAccess,
                                    history: SystemChangeHistory(timeout: .seconds(30)), devices: devices)
-            }.value
+            }
+            let start = await withTaskCancellationHandler { await query.value } onCancel: { query.cancel() }
             guard !Task.isCancelled else { return }
             baseline = start.baseline
             switch start.plan {
@@ -816,22 +819,29 @@ final class ScanModel {
             for \(summary.files, privacy: .public) files
             """)
         await applyEnvironment(to: store)
-        await swap(to: store, rootName: rootName, target: target, scannedAt: startedAt, fullDiskAccess: fullDiskAccess)
+        let installed = await swap(to: store, rootName: rootName, target: target, scannedAt: startedAt,
+                                   fullDiskAccess: fullDiskAccess)
         update = nil
         updateProgress = nil
+        // Not installed (cancelled meanwhile): the shown tree stays as it was, neither judged
+        // again nor saved, and its phase is kept.
+        guard installed else { return }
         await finish(store, summary, target: target, startedAt: startedAt, fullDiskAccess: fullDiskAccess)
     }
 
     /// Replaces the shown store by `new`, staying in the folder shown (by path; the root when it
     /// is gone) and keeping the selection (by path; what is gone drops out). The new store's views
     /// are laid out first and land in the same main-actor turn as the store, so the charts never
-    /// show empty and nothing on screen names a node of the old one.
+    /// show empty and nothing on screen names a node of the old one. False, with the shown tree
+    /// left as it is, when cancelled (#81) or when another store took its place meanwhile.
     private func swap(to new: ScanStore, rootName: String, target: ScanTarget, scannedAt: Date,
-                      fullDiskAccess: Bool) async {
+                      fullDiskAccess: Bool) async -> Bool {
+        guard !Task.isCancelled else { return false }
         // An expanded list stays expanded when the folder is still there (#55).
         let expandedThrough = listExpanded ? max(0, listRows.count - 1) : nil
         guard let old = store else {
-            return install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess)
+            install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess)
+            return true
         }
         var mapped = FileTree.root
         var view: ScanStore.Snapshot?
@@ -856,13 +866,15 @@ final class ScanModel {
         for id in selection {
             if let path = await old.path(of: id), let node = await new.node(atPath: path) { kept.insert(node) }
         }
-        guard store === old else { return }
+        // A cancel during the awaits above keeps the shown tree (#81).
+        guard store === old, !Task.isCancelled else { return false }
         install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess,
                 keepViews: view != nil)
         center = mapped
         if let view { apply(view, chart: laidOut.chart, size: laidOut.size) }
         if let expandedThrough, sameFolder { expandList(through: expandedThrough, userInitiated: false) }
         if !kept.isEmpty { changeSelection { _ in kept } }
+        return true
     }
 
     /// The node of `new` at `path`, or of its nearest ancestor still there (the root at worst).
