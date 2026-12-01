@@ -61,6 +61,28 @@ public struct SavedScan: Sendable {
     public var rootInode: UInt64 { tree.inodes.first ?? 0 }
     /// The scan root's device when the scan started (0 when unknown).
     public var rootDevice: Int32 { tree.dirDevices.first ?? 0 }
+
+    /// This scan of a folder that moved to `path`, its root named `rootName` (a renamed volume,
+    /// #82): everything below the root is unchanged, and paths are built from the root's.
+    func moved(to path: String, rootName: String) -> SavedScan {
+        var copy = self
+        copy.target = .folder(path: path)
+        copy.tree.rootPath = path
+        copy.tree.renameRoot(rootName)
+        return copy
+    }
+}
+
+extension FileTree.Storage {
+    /// Names the root `name`: its name is the arena's first, so every other end shifts by the
+    /// difference.
+    mutating func renameRoot(_ name: String) {
+        guard let rootEnd = nameEnds.first.map(Int.init) else { return }
+        let bytes = Array(name.utf8)
+        let delta = bytes.count - rootEnd
+        nameBytes.replaceSubrange(0..<rootEnd, with: bytes)
+        for i in nameEnds.indices { nameEnds[i] = UInt32(Int(nameEnds[i]) + delta) }
+    }
 }
 
 extension ScanStore {

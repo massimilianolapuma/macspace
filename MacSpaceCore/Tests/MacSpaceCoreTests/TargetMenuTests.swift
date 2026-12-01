@@ -1,3 +1,4 @@
+import AppKit
 import Testing
 @testable import MacSpaceCore
 
@@ -68,6 +69,86 @@ private let share = MountedVolume(path: "/Volumes/Share", name: "Share")
             == "/Volumes/Foto/2026/Estate")
     #expect(TargetMenu.renamed("/Volumes/USB 2/x", from: "/Volumes/USB", to: "/Volumes/Foto") == nil)
     #expect(TargetMenu.renamed("/Users/me", from: "/Volumes/USB", to: "/Volumes/Foto") == nil)
+}
+
+// MARK: - Eject and rename, from the notifications' own userInfo (AppKit's keys)
+
+private func info(_ url: String, old: String? = nil, name: String? = nil) -> [AnyHashable: Any] {
+    var info: [AnyHashable: Any] = [NSWorkspace.volumeURLUserInfoKey: URL(filePath: url, directoryHint: .isDirectory)]
+    if let old { info[NSWorkspace.oldVolumeURLUserInfoKey] = URL(filePath: old, directoryHint: .isDirectory) }
+    if let name { info[NSWorkspace.localizedVolumeNameUserInfoKey] = name }
+    return info
+}
+
+/// Ejecting the target volume drops the chosen folder, falls back to the startup disk, clears the
+/// tree shown of it, and drops the volume from the menu at once.
+@Test func unmountOfTheTargetVolume() {
+    let change = TargetMenu.afterUnmount(info("/Volumes/USB"), chosen: "/Volumes/USB/", target: "/Volumes/USB/",
+                                         shown: "/Volumes/USB", volumes: [usb, share])
+    #expect(change == TargetMenu.Change(volumes: [share], chosen: .drop, target: .drop, shown: .drop))
+}
+
+/// A folder on the ejected volume, chosen but not the target (the startup disk is): only the
+/// chosen folder goes; the startup disk's tree stays.
+@Test func unmountOfAChosenFolderThatIsNotTheTarget() {
+    let change = TargetMenu.afterUnmount(info("/Volumes/USB"), chosen: "/Volumes/USB/Foto", target: nil,
+                                         shown: "/", volumes: [usb, share])
+    #expect(change == TargetMenu.Change(volumes: [share], chosen: .drop, target: .keep, shown: .keep))
+}
+
+/// Another volume ejected: only the menu changes. Without the volume's URL: nothing changes.
+@Test func unmountOfAnotherVolume() {
+    let change = TargetMenu.afterUnmount(info("/Volumes/Share"), chosen: "/Volumes/USB", target: "/Volumes/USB",
+                                         shown: "/Volumes/USB", volumes: [usb, share])
+    #expect(change == TargetMenu.Change(volumes: [usb], chosen: .keep, target: .keep, shown: .keep))
+    // The old URL's key is not the ejected volume's.
+    let wrongKey: [AnyHashable: Any] = [NSWorkspace.oldVolumeURLUserInfoKey: URL(filePath: "/Volumes/USB")]
+    #expect(TargetMenu.afterUnmount(wrongKey, chosen: "/Volumes/USB", target: "/Volumes/USB",
+                                    shown: "/Volumes/USB", volumes: [usb])
+            == TargetMenu.Change(volumes: [usb], chosen: .keep, target: .keep, shown: .keep))
+}
+
+/// Renaming the target volume moves the chosen folder, the target and the shown tree along, and
+/// the menu's entry takes the new path and name at once.
+@Test func renameOfTheTargetVolume() {
+    let change = TargetMenu.afterRename(info("/Volumes/Foto", old: "/Volumes/USB", name: "Foto"),
+                                        chosen: "/Volumes/USB/2026", target: "/Volumes/USB/2026",
+                                        shown: "/Volumes/USB/2026", volumes: [usb, share])
+    let move = TargetMenu.Step.move(from: "/Volumes/USB/2026", to: "/Volumes/Foto/2026")
+    #expect(change == TargetMenu.Change(volumes: [MountedVolume(path: "/Volumes/Foto", name: "Foto"), share],
+                                        chosen: move, target: move, shown: move))
+}
+
+/// The chosen folder is on the renamed volume but the target is the startup disk: the target
+/// stays, and so does the startup disk's tree.
+@Test func renameOfAChosenVolumeThatIsNotTheTarget() {
+    let change = TargetMenu.afterRename(info("/Volumes/Foto", old: "/Volumes/USB", name: "Foto"),
+                                        chosen: "/Volumes/USB", target: nil, shown: "/", volumes: [usb])
+    #expect(change == TargetMenu.Change(volumes: [MountedVolume(path: "/Volumes/Foto", name: "Foto")],
+                                        chosen: .move(from: "/Volumes/USB", to: "/Volumes/Foto"),
+                                        target: .keep, shown: .keep))
+}
+
+/// Without the old URL nothing can be moved; without a name, the new mount point's last component.
+/// Swapped keys (the new URL read as the old one) move nothing either.
+@Test func renameNeedsBothURLs() {
+    let none = TargetMenu.afterRename(info("/Volumes/Foto"), chosen: "/Volumes/USB", target: "/Volumes/USB",
+                                      shown: "/Volumes/USB", volumes: [usb])
+    #expect(none == TargetMenu.Change(volumes: [usb], chosen: .keep, target: .keep, shown: .keep))
+    let unnamed = TargetMenu.afterRename(info("/Volumes/Foto", old: "/Volumes/USB"), chosen: nil, target: nil,
+                                         shown: nil, volumes: [usb, share])
+    #expect(unnamed.volumes == [MountedVolume(path: "/Volumes/Foto", name: "Foto"), share])
+    let swapped = TargetMenu.afterRename(info("/Volumes/USB", old: "/Volumes/Foto"), chosen: "/Volumes/USB",
+                                         target: "/Volumes/USB", shown: "/Volumes/USB", volumes: [usb])
+    #expect(swapped.chosen == .keep && swapped.target == .keep && swapped.shown == .keep)
+}
+
+/// "/" picked with "Scegli cartella…" is the startup disk, not a folder named like it.
+@Test func choosingTheRootIsTheStartupDisk() {
+    #expect(TargetMenu.isStartupDisk("/"))
+    #expect(TargetMenu.isStartupDisk("//"))
+    #expect(!TargetMenu.isStartupDisk("/Users"))
+    #expect(!TargetMenu.isStartupDisk("/System/Volumes/Data/Users"))
 }
 
 /// Live, on this Mac: the volumes read never include the startup disk or its system volumes.

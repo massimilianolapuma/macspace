@@ -159,3 +159,41 @@ private func victim(in place: Fixture) throws -> URL {
     #expect(mode(url) == 0o700)
     #expect(mode(url.appendingPathComponent("startup-disk.snapshot")) == 0o600)
 }
+
+// MARK: - #82: a renamed volume takes its folder snapshot along
+
+@Test func moveFolderRekeysTheSnapshot() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let folder = SnapshotFolder(url: place.root.appendingPathComponent("Snapshots"))
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/f", bytes: 10)
+    let store = try await scannedStore(fx)
+    let old = fx.root.path
+    let saved = await store.savedScan(target: .folder(path: old), startedAt: 123, hadFullDiskAccess: true)
+    try folder.save(saved)
+    try folder.save(try await savedOf(.startupDisk))
+
+    #expect(folder.moveFolder(from: old, to: "/Volumes/Foto", rootName: "Foto"))
+    let moved = try #require(folder.load(.folder(path: "/Volumes/Foto")))
+    // The same scan, under the new path and name.
+    #expect(moved.rootPath == "/Volumes/Foto")
+    #expect(moved.startedAt == 123 && moved.hadFullDiskAccess)
+    #expect(moved.treeSize.nodes == saved.treeSize.nodes)
+    let restored = ScanStore(saved: moved, history: FakeChangeHistory())
+    #expect(await restored.row(FileTree.root)?.name == "Foto")
+    let file = try #require(await restored.node(atPath: "/Volumes/Foto/a/f"))
+    #expect(await restored.path(of: file) == "/Volumes/Foto/a/f")
+    #expect(await restored.row(file)?.name == "f")
+    // The startup disk's snapshot is not touched.
+    #expect(folder.load(.startupDisk) != nil)
+}
+
+@Test func moveFolderWithoutThatSnapshotWritesNothing() throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    #expect(!folder.moveFolder(from: "/Volumes/USB", to: "/Volumes/Foto", rootName: "Foto"))
+    #expect(files(url).isEmpty)
+}
+
+private func savedOf(_ target: SavedScan.Target) async throws -> SavedScan { try await saved(target) }
