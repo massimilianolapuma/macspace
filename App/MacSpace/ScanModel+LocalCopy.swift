@@ -31,7 +31,7 @@ extension ScanModel {
         guard let store, trashUnavailableReason == nil, !isTrashing else { return nil }
         isTrashing = true
         defer { isTrashing = false }
-        let outcome = await store.evictLocalCopies(Set(copies.map(\.node)), actions: SystemDiskActions(),
+        let outcome = await store.evictLocalCopies(Set(copies.map(\.node)), actions: dependencies.diskActions,
                                                    cloud: SystemCloudStatus(),
                                                    // MacSpace's own descriptors never hold an item back.
                                                    openFiles: { OpenFileSet.current(excludingOwnProcess: true) })

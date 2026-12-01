@@ -1,6 +1,6 @@
 import SwiftUI
 
-@main
+/// Not the entry point: that is `MacSpaceMain` in TestHost.swift, which runs this app or the inert test host.
 struct MacSpaceApp: App {
     /// One for the whole app: every window's scans judge against the same apps index, built once.
     @State private var safety = SafetyEnvironmentProvider()

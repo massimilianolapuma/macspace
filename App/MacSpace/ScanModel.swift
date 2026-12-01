@@ -20,6 +20,14 @@ final class ScanModel {
         case done(ScanSummary)
     }
 
+    /// The snapshot folder, the Trash, the change history and the Full Disk Access check this model
+    /// uses: the real ones unless a test gives its own (#90).
+    @ObservationIgnored let dependencies: ScanDependencies
+
+    init(dependencies: ScanDependencies = .live) {
+        self.dependencies = dependencies
+    }
+
     var phase: Phase = .idle {
         didSet {
             // Stored, not derived from `phase`: views that only care whether a scan is running
@@ -262,6 +270,8 @@ final class ScanModel {
     /// Selection changes run one after the other, each against the outcome of the previous one.
     @ObservationIgnored var selectionWork: Task<Void, Never>?
     @ObservationIgnored private var scanTask: Task<Void, Never>?
+    /// The latest snapshot write (`save`), kept for `settled`.
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
     /// Runs view refreshes latest-wins (at most one snapshot that is still wanted runs on the store;
     /// superseded ones never reach it) and keeps the wait state.
     @ObservationIgnored private let refresher = RefreshCoordinator()
@@ -405,6 +415,18 @@ final class ScanModel {
         trashReport = nil
         resetDuplicates()
         storeGeneration += 1
+    }
+
+    /// Returns once the scan work running now, any work that replaced it meanwhile, and the
+    /// snapshot write it started have ended. The tests wait on it (#90); the app never needs to.
+    func settled() async {
+        while true {
+            let work = scanTask
+            await work?.value
+            let saving = saveTask
+            await saving?.value
+            if work == scanTask, saving == saveTask { return }
+        }
     }
 
     func drill(into node: NodeID) {
@@ -683,8 +705,8 @@ final class ScanModel {
         let (rootPath, rootName) = Self.root(of: target)
         let boundary = Self.boundary(of: target, rootPath: rootPath)
         let startedAt = Date.now
-        let fullDiskAccess = FullDiskAccess.isGranted
-        let store = ScanStore(rootName: rootName, rootPath: rootPath)
+        let fullDiskAccess = dependencies.hasFullDiskAccess()
+        let store = ScanStore(rootName: rootName, rootPath: rootPath, history: dependencies.changeHistory(nil))
         install(store, rootName: rootName, target: target, scannedAt: startedAt, fullDiskAccess: fullDiskAccess)
         phase = .scanning(ScanProgress(filesSeen: 0, bytesSeen: 0, directoriesPending: 1))
         await applyEnvironment(to: store)
@@ -736,7 +758,8 @@ final class ScanModel {
                 return
             }
             let key = Self.savedTarget(target)
-            let saved = await Task.detached(priority: .userInitiated) { SnapshotFolder.standard.load(key) }.value
+            let snapshots = dependencies.snapshots
+            let saved = await Task.detached(priority: .userInitiated) { snapshots.load(key) }.value
             guard !Task.isCancelled else { return }
             if let saved {
                 guard await show(saved, target: target) else { return }
@@ -773,7 +796,10 @@ final class ScanModel {
     private func show(_ saved: SavedScan, target: ScanTarget) async -> Bool {
         let rootName = Self.root(of: target).name
         let now = UInt32(clamping: Int64(Date().timeIntervalSince1970))
-        let store = await Task.detached(priority: .userInitiated) { ScanStore(saved: saved, now: now) }.value
+        let history = dependencies.changeHistory(nil)
+        let store = await Task.detached(priority: .userInitiated) {
+            ScanStore(saved: saved, now: now, history: history)
+        }.value
         guard !Task.isCancelled else { return false }
         let date = Date(timeIntervalSince1970: TimeInterval(saved.startedAt))
         install(store, rootName: rootName, target: target, scannedAt: date, fullDiskAccess: saved.hadFullDiskAccess)
@@ -796,7 +822,7 @@ final class ScanModel {
         let (rootPath, rootName) = Self.root(of: target)
         let boundary = Self.boundary(of: target, rootPath: rootPath)
         let startedAt = Date.now
-        let fullDiskAccess = FullDiskAccess.isGranted
+        let fullDiskAccess = dependencies.hasFullDiskAccess()
         update = full || saved == nil ? .fullScan : .refresh
         updateProgress = nil
         // Its copies are nodes of the tree this update replaces.
@@ -812,9 +838,10 @@ final class ScanModel {
             let now = UInt32(clamping: Int64(startedAt.timeIntervalSince1970))
             let devices = boundary.allowedDevices
             // A whole day's history can take seconds to replay (measured: 8–9 s for 70 k events).
+            let history = dependencies.changeHistory(.seconds(30))
             let start = await Task.detached(priority: .userInitiated) {
                 saved.refreshStart(now: now, rootInode: rootInode, hasFullDiskAccess: fullDiskAccess,
-                                   history: SystemChangeHistory(timeout: .seconds(30)), devices: devices)
+                                   history: history, devices: devices)
             }.value
             guard !Task.isCancelled else { return }
             baseline = start.baseline
@@ -829,7 +856,7 @@ final class ScanModel {
                 update = .fullScan
             }
         }
-        let store = ScanStore(rootName: rootName, rootPath: rootPath)
+        let store = ScanStore(rootName: rootName, rootPath: rootPath, history: dependencies.changeHistory(nil))
         if let size { await store.reserveCapacity(for: size) }
         let scanner = reader.map { Scanner(rootPath: rootPath, boundary: boundary, listing: $0) }
             ?? Scanner(rootPath: rootPath, boundary: boundary)
@@ -921,9 +948,10 @@ final class ScanModel {
         let saved = await store.savedScan(target: Self.savedTarget(target),
                                           startedAt: UInt32(clamping: Int64(startedAt.timeIntervalSince1970)),
                                           hadFullDiskAccess: fullDiskAccess)
-        Task.detached(priority: .utility) {
+        let snapshots = dependencies.snapshots
+        saveTask = Task.detached(priority: .utility) {
             do {
-                try SnapshotFolder.standard.save(saved)
+                try snapshots.save(saved)
             } catch {
                 ScanModel.snapshotLog.error("snapshot not saved: \(error.localizedDescription, privacy: .public)")
             }
