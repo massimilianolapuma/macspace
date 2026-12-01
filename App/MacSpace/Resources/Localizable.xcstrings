@@ -415,6 +415,28 @@
     "Duplicati" : {
 
     },
+    "e altre %lld" : {
+      "localizations" : {
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "e un'altra"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "e altre %lld"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Elementi" : {
 
     },

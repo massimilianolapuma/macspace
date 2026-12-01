@@ -53,6 +53,7 @@ struct VolumePopover: View {
                 .foregroundStyle(FusionPalette.secondaryText(scheme))
         }
         .monospacedDigit()
+        .accessibilityElement(children: .combine)
 
         let rows = Self.rows(info)
         bar(rows, capacity: info.capacity)
@@ -70,6 +71,8 @@ struct VolumePopover: View {
                     Text(verbatim: Formatters.bytes(row.bytes))
                         .foregroundStyle(FusionPalette.secondaryText(scheme))
                 }
+                // One element per row for VoiceOver: its name and its figure.
+                .accessibilityElement(children: .combine)
             }
         }
         .monospacedDigit()
@@ -181,12 +184,18 @@ struct VolumePopover: View {
             fact(String(localized: "Istantanee locali: nessuna"))
         case let names?:
             fact(String(localized: "Istantanee locali: \(names.count)"))
-            ForEach(names.prefix(5), id: \.self) { name in
+            let rows = VolumeInfo.snapshotRows(names)
+            ForEach(rows.names, id: \.self) { name in
                 Text(verbatim: name)
                     .font(.caption)
                     .foregroundStyle(FusionPalette.secondaryText(scheme))
                     .lineLimit(1)
                     .truncationMode(.middle)
+            }
+            if rows.more > 0 {
+                Text("e altre \(rows.more)")
+                    .font(.caption)
+                    .foregroundStyle(FusionPalette.secondaryText(scheme))
             }
             fact(String(localized: "Dimensione delle istantanee non disponibile"), secondary: true)
         }

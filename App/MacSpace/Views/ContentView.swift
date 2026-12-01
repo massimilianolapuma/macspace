@@ -10,9 +10,11 @@ struct ContentView: View {
     /// The folder picked with "Scegli cartella…" and its display name, resolved once.
     @State private var chosenFolder: (url: URL, name: String)? = Self.rememberedFolder()
     @State private var choosingFolder = false
-    /// Mounted volumes the user can browse (external disks and the like), refreshed as volumes
-    /// come and go.
-    @State private var volumes: [(url: URL, name: String)] = []
+    /// Mounted volumes the user can browse (external disks and the like), read off the main actor
+    /// (a slow network share would stall it) whenever `volumesRevision` moves: at launch, and as
+    /// volumes come, go and are renamed.
+    @State private var volumes: [MountedVolume] = []
+    @State private var volumesRevision = 0
     @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
@@ -92,12 +94,21 @@ struct ContentView: View {
                 model.updateEnvironment(safety.environment)
             }
             .task { safety.start() }
-            .task { volumes = Self.mountedVolumes() }
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-                volumes = Self.mountedVolumes()
+            .task(id: volumesRevision) {
+                let read = await Task.detached(priority: .userInitiated) { MountedVolume.read() }.value
+                guard !Task.isCancelled else { return }
+                volumes = read
             }
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-                volumes = Self.mountedVolumes()
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+                volumesRevision += 1
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) {
+                volumeUnmounted($0)
+                volumesRevision += 1
+            }
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didRenameVolumeNotification)) {
+                volumeRenamed($0)
+                volumesRevision += 1
             }
             .task {
                 // The last target reopens from its snapshot, refreshed out of sight; without one,
@@ -229,12 +240,15 @@ struct ContentView: View {
                     EmptyView()
                 }
                 .pickerStyle(.inline)
-                if !volumes.isEmpty {
+                // The chosen volume shows once, above, as the chosen folder.
+                let listed = TargetMenu.volumes(volumes, chosen: chosenFolder?.url.path(percentEncoded: false))
+                if !listed.isEmpty {
                     Section("Volumi") {
-                        ForEach(volumes, id: \.url) { volume in
+                        ForEach(listed, id: \.path) { volume in
                             Button {
-                                chosenFolder = volume
-                                target = .folder(volume.url)
+                                let url = URL(filePath: volume.path, directoryHint: .isDirectory)
+                                chosenFolder = (url, volume.name)
+                                target = .folder(url)
                             } label: {
                                 Label(volume.name, systemImage: "externaldrive")
                             }
@@ -244,7 +258,7 @@ struct ContentView: View {
                 Divider()
                 Button("Scegli cartella…") { choosingFolder = true }
             } label: {
-                Label(Self.shortened(targetName), systemImage: target == .startupDisk ? "internaldrive" : "folder")
+                Label(Self.shortened(targetName), systemImage: targetIcon)
                     .labelStyle(.titleAndIcon)
             }
             .help(Text(verbatim: targetName))
@@ -300,17 +314,28 @@ struct ContentView: View {
         model.open(target, scanIfMissing: true)
     }
 
-    /// Mounted volumes other than the startup disk and its system volumes, by name.
-    private static func mountedVolumes() -> [(url: URL, name: String)] {
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeLocalizedNameKey],
-                                                         options: [.skipHiddenVolumes]) ?? []
-        return urls.compactMap { url in
-            let path = url.path(percentEncoded: false)
-            guard path != "/", !path.hasPrefix("/System/Volumes/") else { return nil }
-            let name = (try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
-                ?? url.lastPathComponent
-            return (url, name)
-        }
+    /// The chosen folder was on a volume just ejected: the menu drops it and the startup disk
+    /// becomes the target, as at launch when the remembered folder is missing. Its snapshot stays,
+    /// for when the volume comes back.
+    private func volumeUnmounted(_ note: Notification) {
+        guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL, let chosen = chosenFolder,
+              TargetMenu.isOn(chosen.url.path(percentEncoded: false), volume: volume.path(percentEncoded: false))
+        else { return }
+        chosenFolder = nil
+        target = .startupDisk
+    }
+
+    /// A renamed volume moves its mount point: the chosen folder on it moves along.
+    private func volumeRenamed(_ note: Notification) {
+        guard let new = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
+              let old = note.userInfo?[NSWorkspace.oldVolumeURLUserInfoKey] as? URL, let chosen = chosenFolder,
+              let path = TargetMenu.renamed(chosen.url.path(percentEncoded: false), from: old.path(percentEncoded: false),
+                                            to: new.path(percentEncoded: false))
+        else { return }
+        let url = URL(filePath: path, directoryHint: .isDirectory)
+        let wasTarget = target == .folder(chosen.url)
+        chosenFolder = (url, ScanModel.root(of: .folder(url)).name)
+        if wasTarget { target = .folder(url) }
     }
 
     /// Where the last target is remembered: "startupDisk", or a folder's path.
@@ -371,6 +396,16 @@ struct ContentView: View {
         guard name.count > targetNameLimit else { return name }
         let keep = targetNameLimit - 1
         return String(name.prefix(keep - keep / 2)) + "…" + String(name.suffix(keep / 2))
+    }
+
+    /// The toolbar's icon: the startup disk's, a volume's for a volume's root, else a folder's.
+    private var targetIcon: String {
+        let chosen: String? = if case let .folder(url) = target { url.path(percentEncoded: false) } else { nil }
+        return switch TargetMenu.icon(chosen: chosen, volumes: volumes) {
+        case .startupDisk: "internaldrive"
+        case .volume: "externaldrive"
+        case .folder: "folder"
+        }
     }
 
     /// The target's name after resolving links, as the chart root shows it.
