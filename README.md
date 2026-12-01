@@ -41,9 +41,20 @@ xcodebuild -project MacSpace.xcodeproj -scheme MacSpace -configuration Debug bui
 
 ## Tests
 
+The core package:
+
 ```sh
 cd MacSpaceCore && swift test
 ```
+
+The app (after `xcodegen generate`):
+
+```sh
+xcodebuild test -project MacSpace.xcodeproj -scheme MacSpace -destination 'platform=macOS' -only-testing:MacSpaceTests
+```
+
+This launches MacSpace briefly as an inert test host: it opens no window, starts no scan and does not
+touch your settings or saved scans.
 
 Opt-in startup-disk benchmark (whole-disk scan; release build; prints files, duration and
 peak memory per file):
