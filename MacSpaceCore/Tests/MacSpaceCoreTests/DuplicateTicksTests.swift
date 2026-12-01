@@ -5,10 +5,10 @@ import Testing
 // and which group is which across a trash.
 
 private func copy(_ path: String, node: NodeID, created: Int64 = 1_577_836_800, foreign: Bool = false,
-                  level: SafetyLevel = .normal) -> DuplicateCopy {
+                  level: SafetyLevel = .normal, clone: UInt64? = nil) -> DuplicateCopy {
     DuplicateCopy(node: node, path: path,
                   record: FileAttributes(inode: UInt64(node), length: 5_000_000, modifiedSeconds: 0,
-                                         modifiedNanoseconds: 0, created: created, cloneID: UInt64(node),
+                                         modifiedNanoseconds: 0, created: created, cloneID: clone ?? UInt64(node),
                                          hasMetadata: false, isForeign: foreign),
                   level: level, inProject: false)
 }
@@ -73,7 +73,7 @@ private func search(_ groups: DuplicateGroup...) -> DuplicateSearch {
     ticks.set(c, in: g, ticked: true)
 
     let remaining = search(g).removing([1])
-    ticks.removing([1], remaining: remaining)
+    ticks.removing([1], from: search(g))
     let after = remaining.groups[0]
     #expect(after.original.node == 2)
     #expect(after.copies.map { ticks.isTicked($0, in: after) } == [false, true])
@@ -86,7 +86,7 @@ private func search(_ groups: DuplicateGroup...) -> DuplicateSearch {
     more.set(b, in: h, ticked: false)
     more.set(a, in: h, ticked: true)
     let left = search(h).removing([3])
-    more.removing([3], remaining: left)
+    more.removing([3], from: search(h))
     #expect(left.groups[0].copies.map { more.isTicked($0, in: left.groups[0]) } == [true, false, true])
 }
 
@@ -102,7 +102,7 @@ private func search(_ groups: DuplicateGroup...) -> DuplicateSearch {
     #expect(g.copies.map { ticks.isTicked($0, in: g) } == [false, true, false])
 
     let remaining = search(g).removing([1])
-    ticks.removing([1], remaining: remaining)
+    ticks.removing([1], from: search(g))
     let after = remaining.groups[0]
     #expect(after.original.node == 2)
     #expect(after.copies.map { ticks.isTicked($0, in: after) } == [false, false])
@@ -161,4 +161,86 @@ private func search(_ groups: DuplicateGroup...) -> DuplicateSearch {
 
     let foreign = group(copy("/Users/u/f1", node: 4, foreign: true), copy("/Users/u/f2", node: 5, foreign: true))
     #expect(foreign.copies.map(foreign.role) == [.foreign, .foreign])
+}
+
+// MARK: - Review fixes
+
+/// Ticks the user never touched stay as they were when a trash re-picks the original, even though
+/// the preselection against the new original would differ.
+@Test func untouchedTicksStayWhenTheOriginalIsPickedAgain() {
+    let a = copy("/Users/u/Documents/x", node: 1, created: 1_577_836_800, clone: 100)
+    let b = copy("/Users/u/Downloads/x", node: 2, created: 1_609_459_200, clone: 100)
+    let c = copy("/Users/u/Work/x", node: 3, created: 1_609_459_200)
+    let g = group(a, b, c)
+    var ticks = DuplicateTicks()
+    // b is a clone of the original a: unticked; c is ticked.
+    #expect(g.copies.map(\.node) == [1, 2, 3])
+    #expect(g.copies.map { ticks.isTicked($0, in: g) } == [false, false, true])
+
+    ticks.removing([1], from: search(g))
+    let after = search(g).removing([1]).groups[0]
+    // c is the original now, and b no longer its clone: its preselection would flip both.
+    #expect(after.copies.map(\.node) == [3, 2])
+    #expect(after.preselected(b) && !after.preselected(c))
+    #expect(after.copies.map { ticks.isTicked($0, in: after) } == [true, false])
+}
+
+/// A mixed group left with foreign copies only, through a trash, has nothing ticked or tickable.
+@Test func groupBecomingAllForeignIsUnticked() {
+    let a = copy("/Users/u/a", node: 1)
+    let f1 = copy("/Users/u/f1", node: 2, foreign: true), f2 = copy("/Users/u/f2", node: 3, foreign: true)
+    let g = group(a, f1, f2)
+    var ticks = DuplicateTicks()
+    #expect(g.copies.map { ticks.isTicked($0, in: g) } == [false, true, true])
+
+    ticks.removing([1], from: search(g))
+    let left = search(g).removing([1])
+    let after = left.groups[0]
+    #expect(after.isAllForeign)
+    #expect(ticks.ticked(in: left).isEmpty)
+    #expect(after.copies.allSatisfy { ticks.tickBlock($0, in: after) == .allForeign })
+    #expect(after.copies.allSatisfy { after.role(of: $0) == .foreign })
+    #expect(!ticks.canApplyBulk(to: left))
+}
+
+/// Why a tick is refused, for the checkbox's tooltip and VoiceOver's hint.
+@Test func tickBlockReasons() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2)
+    let f = copy("/Users/u/f", node: 3, foreign: true)
+    let mixed = group(a, b, f)
+    var ticks = DuplicateTicks()
+    ticks.set(f, in: mixed, ticked: false)
+    #expect(ticks.tickBlock(a, in: mixed) == .lastOwnCopy)
+    #expect(ticks.tickBlock(b, in: mixed) == nil)
+    #expect(ticks.tickBlock(f, in: mixed) == nil)
+
+    let foreign = group(copy("/Users/u/f1", node: 4, foreign: true), copy("/Users/u/f2", node: 5, foreign: true))
+    #expect(foreign.copies.allSatisfy { ticks.tickBlock($0, in: foreign) == .allForeign })
+}
+
+/// A copy's own "Sposta nel Cestino…" is offered only when the guard can let it go: another of the
+/// user's own copies stays.
+@Test func copyMayTrashAloneWhileAnOwnCopyStays() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2)
+    let f1 = copy("/Users/u/f1", node: 3, foreign: true), f2 = copy("/Users/u/f2", node: 4, foreign: true)
+    let two = group(a, b, f1)
+    #expect(two.copies.allSatisfy(two.mayTrashAlone))
+    let one = group(a, f1, f2)
+    #expect(one.copies.map(one.mayTrashAlone) == [false, true, true])
+    let none = group(f1, f2)
+    #expect(none.copies.allSatisfy { !none.mayTrashAlone($0) })
+}
+
+/// The footer checkbox is enabled only when a click changes a tick.
+@Test func bulkCheckboxNeedsSomethingToChange() {
+    let foreign = group(copy("/Users/u/f1", node: 1, foreign: true), copy("/Users/u/f2", node: 2, foreign: true))
+    let ticks = DuplicateTicks()
+    #expect(!ticks.canApplyBulk(to: search(foreign)))
+
+    let own = group(copy("/Users/u/a", node: 3), copy("/Users/u/b", node: 4))
+    #expect(ticks.canApplyBulk(to: search(foreign, own)))
+    var none = DuplicateTicks()
+    none.set(own.copies[1], in: own, ticked: false)
+    #expect(none.canApplyBulk(to: search(foreign, own)))
+    #expect(!DuplicateTicks().canApplyBulk(to: search()))
 }

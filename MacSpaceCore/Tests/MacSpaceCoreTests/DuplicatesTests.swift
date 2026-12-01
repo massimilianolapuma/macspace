@@ -316,3 +316,68 @@ private func searchedCopies(foreign: Set<String>, shared: [String] = []) async t
                                     keeping: [group])
     #expect(outcome.moved.map(\.node) == [theirs.node])
 }
+
+// MARK: - The section against the guard (#80)
+
+/// A copy inside a folder moved to the Trash elsewhere (the chart, a suggestion) leaves its group:
+/// the move names the folder, not the copy.
+@Test func copyInsideTrashedFolderIsGone() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    let bin = try Fixture(); defer { bin.cleanup() }
+    let data = randomBytes(2_000_000)
+    for rel in ["Projects/old/a.bin", "Downloads/a.bin", "Desktop/a.bin"] { try fx.write(rel, data: data) }
+    let store = try await scannedStore(fx)
+    let search = await DuplicateFinder.find(await store.duplicateCandidates(), home: fx.root.path,
+                                            reader: SystemFileContentReader(), progress: { _ in })
+    let group = try #require(search.groups.first)
+    #expect(group.original.path.hasSuffix("/Projects/old/a.bin"))
+    #expect(await store.goneCopies(of: search).isEmpty)
+    let folder = try await nodeID(store, fx, "Projects/old")
+
+    let outcome = await store.trash([folder], actions: RecordingDiskActions(trash: bin.root.path),
+                                    packages: noPackageProbe, openFiles: noneOpen, expectedVerdicts: nil)
+    #expect(outcome.moved.map(\.node) == [folder] && outcome.skipped.isEmpty)
+    let gone = await store.goneCopies(of: search)
+    #expect(gone == [group.original.node])
+    let left = search.removing(gone)
+    #expect(left.groups.first?.copies.count == 2)
+    #expect(left.groups.first?.copies.contains { $0.node == group.original.node } == false)
+}
+
+/// Every tick state the section can reach (by hand or with the footer), and every copy's own
+/// "Sposta nel Cestino…" it offers, moves without a `.lastCopy` refusal; one it does not offer
+/// would be refused.
+@Test func reachableTicksNeverMeetTheLastCopyGuard() async throws {
+    for foreign: Set<String> in [[], ["Documents/a.bin"], ["Documents/a.bin", "Downloads/a.bin"],
+                                 ["Documents/a.bin", "Downloads/a.bin", "Desktop/a.bin"]] {
+        let (fx, store, group) = try await searchedCopies(foreign: foreign); defer { fx.cleanup() }
+        let search = DuplicateSearch(groups: [group], unreadable: 0, wasCancelled: false)
+        var seen: Set<Set<NodeID>> = []
+        var pending = [DuplicateTicks()]
+        while let ticks = pending.popLast() {
+            let ticked = Set(ticks.ticked(in: search).map(\.node))
+            guard seen.insert(ticked).inserted else { continue }
+            if !ticked.isEmpty {
+                let preview = await store.trashPreview(ticked, packages: noPackageProbe, openFiles: noneOpen,
+                                                       expectedVerdicts: nil, keeping: [group])
+                #expect(!preview.values.contains(.lastCopy), "foreign \(foreign), ticked \(ticked)")
+            }
+            for copy in group.copies where ticks.canToggle(copy, in: group) {
+                var next = ticks
+                next.set(copy, in: group, ticked: !ticks.isTicked(copy, in: group))
+                pending.append(next)
+            }
+            if ticks.canApplyBulk(to: search) {
+                var next = ticks
+                next.applyBulk(to: search)
+                pending.append(next)
+            }
+        }
+        #expect(!seen.isEmpty)
+        for copy in group.copies {
+            let preview = await store.trashPreview([copy.node], packages: noPackageProbe, openFiles: noneOpen,
+                                                   expectedVerdicts: nil, keeping: [group])
+            #expect(preview.values.contains(.lastCopy) == !group.mayTrashAlone(copy), "foreign \(foreign), \(copy.path)")
+        }
+    }
+}

@@ -46,4 +46,10 @@ extension ScanStore {
         }
         return found
     }
+
+    /// The copies of `search` gone from the tree since (#80): moved to the Trash alone or inside a
+    /// folder, so they leave their groups.
+    public func goneCopies(of search: DuplicateSearch) -> Set<NodeID> {
+        Set(search.groups.flatMap(\.copies).map(\.node).filter { !contains($0) || tree.flags($0).contains(.removed) })
+    }
 }
