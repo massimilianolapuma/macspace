@@ -51,8 +51,10 @@ public struct SnapshotFolder: Sendable {
     }
 
     /// The snapshot saved for `target`; nil when there is none, when it is not valid (it is then
-    /// deleted), or when the folder snapshot is another folder's (deleted too: only the last folder
-    /// is kept). A link in place of the file is deleted, never read.
+    /// deleted), or when the folder snapshot is another folder's. That one stays: only the last
+    /// folder's is kept, and it is replaced once the next folder's scan ends and is saved, not when
+    /// that folder is picked (a scan of it cancelled would leave neither, #81). A link in place of
+    /// the file is deleted, never read.
     public func load(_ target: SavedScan.Target) -> SavedScan? {
         guard let dir = try? openFolder(creating: false) else { return nil }
         defer { close(dir) }
@@ -64,12 +66,11 @@ public struct SnapshotFolder: Sendable {
             return nil
         }
         defer { close(fd) }
-        guard let data = Self.mapped(fd),
-              let saved = try? SavedScan(decoding: data), saved.target == target else {
+        guard let data = Self.mapped(fd), let saved = try? SavedScan(decoding: data) else {
             unlinkat(dir, name, 0)
             return nil
         }
-        return saved
+        return saved.target == target ? saved : nil
     }
 
     /// Deletes the folder snapshot (the folder it was taken of is gone).

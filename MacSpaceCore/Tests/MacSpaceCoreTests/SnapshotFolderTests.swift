@@ -29,20 +29,33 @@ private func files(_ url: URL) -> Set<String> {
     #expect(folder.load(.startupDisk) != nil)
 }
 
-@Test func loadDeletesInvalidAndForeign() async throws {   // Review Focus 2
+@Test func loadDeletesInvalidButNotForeign() async throws {   // Review Focus 2, #81
     let place = try Fixture(); defer { place.cleanup() }
     let url = place.root.appendingPathComponent("Snapshots")
     let folder = SnapshotFolder(url: url)
     #expect(folder.load(.startupDisk) == nil)                       // missing
     try folder.save(try await saved(.folder(path: "/tmp/one")))
-    #expect(folder.load(.folder(path: "/tmp/other")) == nil)        // another folder's
-    #expect(!files(url).contains("folder.snapshot"))
+    #expect(folder.load(.folder(path: "/tmp/other")) == nil)        // another folder's: kept
+    #expect(files(url).contains("folder.snapshot"))
     try Data((0..<4096).map { _ in UInt8.random(in: 0...255) }).write(to: url.appendingPathComponent("startup-disk.snapshot"))
     #expect(folder.load(.startupDisk) == nil)                       // random bytes
     #expect(!files(url).contains("startup-disk.snapshot"))
     try folder.save(try await saved(.folder(path: "/tmp/one")))
     folder.forgetFolder()
     #expect(folder.load(.folder(path: "/tmp/one")) == nil)
+}
+
+/// Picking another folder looks for its snapshot: the last folder's stays until the new folder's
+/// scan ends and its own is saved in its place, so a cancelled scan of it loses nothing (#81).
+@Test func anotherFoldersSnapshotSurvivesTheLoad() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let folder = SnapshotFolder(url: place.root.appendingPathComponent("Snapshots"))
+    try folder.save(try await saved(.folder(path: "/tmp/one")))
+    #expect(folder.load(.folder(path: "/tmp/two")) == nil)
+    #expect(folder.load(.folder(path: "/tmp/one"))?.target == .folder(path: "/tmp/one"))
+    try folder.save(try await saved(.folder(path: "/tmp/two")))
+    #expect(folder.load(.folder(path: "/tmp/one")) == nil)
+    #expect(folder.load(.folder(path: "/tmp/two")) != nil)
 }
 
 @Test func saveIsAtomic() async throws {
