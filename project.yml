@@ -16,6 +16,10 @@ targets:
     configFiles:
       Debug: Local.xcconfig
       Release: Local.xcconfig
+    # No launch arguments or environment here: they would reach the Run action too.
+    scheme:
+      testTargets:
+        - MacSpaceTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.massilp.macspace
@@ -31,3 +35,24 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         MARKETING_VERSION: "0.2.0"
         CURRENT_PROJECT_VERSION: "2"
+  # Hosted in the app (its first test bundle, #90): the tests drive the app's own types on the main
+  # actor. The host has the app's bundle ID, so it starts inert (see TestHost.swift).
+  MacSpaceTests:
+    type: bundle.unit-test
+    platform: macOS
+    deploymentTarget: "27.0"
+    sources:
+      - App/MacSpaceTests
+    dependencies:
+      - target: MacSpace
+      - package: MacSpaceCore
+    configFiles:
+      Debug: Local.xcconfig
+      Release: Local.xcconfig
+    settings:
+      base:
+        SWIFT_VERSION: 6.0
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.massilp.macspace.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/MacSpace.app/Contents/MacOS/MacSpace"
+        BUNDLE_LOADER: "$(TEST_HOST)"
