@@ -39,3 +39,126 @@ private func search(_ groups: DuplicateGroup...) -> DuplicateSearch {
     // Removed again, it still keeps the identity it had at the search.
     #expect(after.removing([4]).groups.map(\.id).sorted() == [first.id, second.id].sorted())
 }
+
+// MARK: - Ticks
+
+/// The preselection, the user's ticks over it, and the last unticked copy that cannot be ticked.
+@Test func ticksKeepOneCopyUnticked() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2), c = copy("/Users/u/c", node: 3)
+    let g = group(a, b, c)
+    var ticks = DuplicateTicks()
+    #expect(g.copies.map { ticks.isTicked($0, in: g) } == [false, true, true])
+    #expect(!ticks.canToggle(a, in: g))
+    ticks.set(a, in: g, ticked: true)
+    #expect(!ticks.isTicked(a, in: g))
+
+    ticks.set(b, in: g, ticked: false)
+    #expect(ticks.canToggle(a, in: g))
+    ticks.set(a, in: g, ticked: true)
+    #expect(g.copies.map { ticks.isTicked($0, in: g) } == [true, false, true])
+    #expect(!ticks.canToggle(b, in: g))
+    #expect(ticks.ticked(in: search(g)).map(\.node) == [1, 3])
+}
+
+/// Item 1: an ordinary trash of a group's only unticked copy leaves one of the others unticked, the
+/// one the group now keeps, as the Trash guard would.
+@Test func trashOfTheUntickedCopyUnticksTheNewOriginal() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2), c = copy("/Users/u/c", node: 3)
+    let g = group(a, b, c)
+    var ticks = DuplicateTicks()
+    // The user's own ticks on b and c, as after unticking and ticking them again.
+    ticks.set(b, in: g, ticked: false)
+    ticks.set(b, in: g, ticked: true)
+    ticks.set(c, in: g, ticked: false)
+    ticks.set(c, in: g, ticked: true)
+
+    let remaining = search(g).removing([1])
+    ticks.removing([1], remaining: remaining)
+    let after = remaining.groups[0]
+    #expect(after.original.node == 2)
+    #expect(after.copies.map { ticks.isTicked($0, in: after) } == [false, true])
+    #expect(ticks.ticked(in: remaining).map(\.node) == [3])
+
+    // A group that still has an unticked copy keeps the user's ticks as they were.
+    let d = copy("/Users/u/d", node: 4)
+    let h = group(a, b, c, d)
+    var more = DuplicateTicks()
+    more.set(b, in: h, ticked: false)
+    more.set(a, in: h, ticked: true)
+    let left = search(h).removing([3])
+    more.removing([3], remaining: left)
+    #expect(left.groups[0].copies.map { more.isTicked($0, in: left.groups[0]) } == [true, false, true])
+}
+
+/// Item 1 with a foreign copy left: the user's own copy the group keeps is the one left unticked.
+@Test func trashLeavesAnOwnCopyUntickedBesideForeignOnes() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2)
+    let f = copy("/Users/u/f", node: 3, foreign: true)
+    let g = group(a, b, f)
+    var ticks = DuplicateTicks()
+    ticks.set(b, in: g, ticked: false)
+    ticks.set(b, in: g, ticked: true)
+    ticks.set(f, in: g, ticked: false)
+    #expect(g.copies.map { ticks.isTicked($0, in: g) } == [false, true, false])
+
+    let remaining = search(g).removing([1])
+    ticks.removing([1], remaining: remaining)
+    let after = remaining.groups[0]
+    #expect(after.original.node == 2)
+    #expect(after.copies.map { ticks.isTicked($0, in: after) } == [false, false])
+}
+
+/// Item 3: a foreign copy left unticked does not let the user tick their last own copy, which the
+/// Trash guard would refuse.
+@Test func foreignCopyDoesNotCountAsTheOneThatStays() {
+    let a = copy("/Users/u/a", node: 1), b = copy("/Users/u/b", node: 2)
+    let f = copy("/Users/u/f", node: 3, foreign: true)
+    let g = group(a, b, f)
+    var ticks = DuplicateTicks()
+    ticks.set(f, in: g, ticked: false)
+    // a is unticked, b ticked, f unticked: a is the last own copy unticked.
+    #expect(!ticks.canToggle(a, in: g))
+    ticks.set(a, in: g, ticked: true)
+    #expect(!ticks.isTicked(a, in: g))
+    // b may be unticked, and then either own copy may be ticked, not both.
+    ticks.set(b, in: g, ticked: false)
+    #expect(ticks.canToggle(a, in: g))
+    ticks.set(a, in: g, ticked: true)
+    #expect(ticks.isTicked(a, in: g))
+    #expect(!ticks.canToggle(b, in: g))
+    // The foreign copy may be ticked while an own copy stays.
+    #expect(ticks.canToggle(f, in: g))
+}
+
+/// Item 3: in a group of foreign copies only, the guard keeps every copy, so none may be ticked,
+/// by hand or by the footer's "tick all".
+@Test func allForeignGroupCannotBeTicked() {
+    let f1 = copy("/Users/u/f1", node: 1, foreign: true), f2 = copy("/Users/u/f2", node: 2, foreign: true)
+    let g = group(f1, f2)
+    var ticks = DuplicateTicks()
+    #expect(g.copies.allSatisfy { !ticks.isTicked($0, in: g) })
+    #expect(g.copies.allSatisfy { !ticks.canToggle($0, in: g) })
+    ticks.set(f1, in: g, ticked: true)
+    ticks.set(f2, in: g, ticked: true)
+    #expect(ticks.ticked(in: search(g)).isEmpty)
+
+    // Nothing preselected anywhere: the footer ticks all, but no copy of the foreign group.
+    let own = group(copy("/Users/u/a", node: 3), copy("/Users/u/b", node: 4, level: .caution))
+    let found = search(g, own)
+    #expect(ticks.bulkAction(of: found) == .tickAll)
+    ticks.applyBulk(to: found)
+    #expect(ticks.ticked(in: found).map(\.node) == [4])
+}
+
+// MARK: - Labels
+
+/// Items 3 and 4: a foreign copy is labelled as such, and is never "(originale)", even when every
+/// copy of its group is foreign.
+@Test func copyRoles() {
+    let mixed = group(copy("/Users/u/a", node: 1), copy("/Users/u/b", node: 2),
+                      copy("/Users/u/f", node: 3, foreign: true))
+    #expect(mixed.copies.map(mixed.role) == [.original, .copy, .foreign])
+
+    let foreign = group(copy("/Users/u/f1", node: 4, foreign: true), copy("/Users/u/f2", node: 5, foreign: true))
+    #expect(foreign.copies.map(foreign.role) == [.foreign, .foreign])
+}
