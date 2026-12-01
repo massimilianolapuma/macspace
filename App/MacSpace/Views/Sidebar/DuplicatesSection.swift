@@ -127,7 +127,7 @@ private struct DuplicatesResult: View {
                     HStack(spacing: 0) {
                         // Every copy at once, in the groups' first column (#45).
                         SectionTickBox(state: model.bulkTickState(of: search), action: model.bulkTickAction(of: search),
-                                       isEnabled: copies > 0) { model.applyBulkTick(to: search) }
+                                       isEnabled: model.canApplyBulkTick(to: search)) { model.applyBulkTick(to: search) }
                         HStack(spacing: 4) {
                             Text("\(ticked.count) di \(copies)")
                             Text(verbatim: "·").accessibilityHidden(true)
@@ -289,15 +289,15 @@ private struct DuplicateCopyRow: View {
 
     var body: some View {
         let ticked = model.isTicked(copy, in: group)
-        let enabled = model.canToggle(copy, in: group)
+        let block = model.tickBlock(copy, in: group)
+        let enabled = block == nil
         let role = group.role(of: copy)
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Toggle(isOn: Binding(get: { ticked }, set: { model.setTicked(copy, in: group, $0) })) { EmptyView() }
                 .toggleStyle(.checkbox)
                 .labelsHidden()
                 .disabled(!enabled)
-                .help(enabled ? Text(verbatim: "")
-                      : group.isAllForeign ? Text("Modificabili da altri: restano tutte") : Text("Almeno una copia resta"))
+                .help(Self.blockReason(block) ?? Text(verbatim: ""))
                 .frame(width: WindowLayout.rowSlot)
                 .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot)
                 .accessibilityHidden(true)
@@ -312,7 +312,7 @@ private struct DuplicateCopyRow: View {
                             .foregroundStyle(FusionPalette.secondaryText(scheme))
                             .fixedSize()
                             .help(role == .foreign
-                                  ? Text("Un altro utente può modificarla o rimuoverla: non conta come la copia che resta")
+                                  ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
                                   : Text(verbatim: copy.path))
                     }
                     Spacer(minLength: 0)
@@ -339,8 +339,12 @@ private struct DuplicateCopyRow: View {
                                             Self.roleLabel(role)]
             .compactMap { $0 }.joined(separator: ", ")))
         .accessibilityAddTraits(.isToggle)
-        .accessibilityAction(named: ticked ? Text("Togli la spunta") : Text("Spunta")) {
-            model.setTicked(copy, in: group, !ticked)
+        .accessibilityHint(Self.blockReason(block) ?? Text(verbatim: ""))
+        // Only a change the tick allows: none on a copy that must stay.
+        .accessibilityActions {
+            if enabled {
+                Button(ticked ? "Togli la spunta" : "Spunta") { model.setTicked(copy, in: group, !ticked) }
+            }
         }
         .finderActions { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
         .previewAction(.available) { model.preview(paths: [copy.path], clicked: copy.path) }
@@ -351,8 +355,17 @@ private struct DuplicateCopyRow: View {
     static func roleLabel(_ role: DuplicateCopyRole) -> String? {
         switch role {
         case .original: String(localized: "(originale)")
-        case .foreign: String(localized: "(modificabile da altri)")
+        case .foreign: String(localized: "(accessibile ad altri)")
         case .copy: nil
+        }
+    }
+
+    /// Why the tick cannot be set, for its tooltip and VoiceOver's hint.
+    static func blockReason(_ block: DuplicateTickBlock?) -> Text? {
+        switch block {
+        case .allForeign: Text("Accessibili ad altri: restano tutte")
+        case .lastOwnCopy: Text("Almeno una tua copia resta")
+        case nil: nil
         }
     }
 

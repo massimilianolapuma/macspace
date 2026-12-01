@@ -172,7 +172,7 @@ extension ScanModel {
 
         let moved = Set(outcome.moved.map(\.node))
         for id in moved { suggestionTicks[id] = nil }
-        dropTrashedDuplicates(moved)
+        await dropTrashedDuplicates(from: store)
         highlighted.subtract(moved)
         if let listFocus, moved.contains(listFocus) { self.listFocus = nil }
         hovered = nil

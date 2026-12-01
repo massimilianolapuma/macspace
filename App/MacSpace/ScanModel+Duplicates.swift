@@ -69,15 +69,18 @@ extension ScanModel {
         pendingDuplicateGroups = nil
     }
 
-    /// After a move to the Trash: what moved leaves its group (a group left with one copy goes), and
-    /// a group whose unticked copies all went keeps its new original unticked.
-    func dropTrashedDuplicates(_ moved: Set<NodeID>) {
+    /// After a move to the Trash: every copy gone from `store`'s tree, alone or inside a moved
+    /// folder, leaves its group (a group left with one copy goes), and the ticks follow
+    /// (`DuplicateTicks.removing`).
+    func dropTrashedDuplicates(from store: ScanStore) async {
         guard case let .found(search) = duplicates else { return }
-        let remaining = search.removing(moved)
+        let gone = await store.goneCopies(of: search)
+        // A new search, or a reset, meanwhile: its copies are not these.
+        guard !gone.isEmpty, store === self.store, case let .found(now) = duplicates, now == search else { return }
         var ticks = duplicateTicks
-        ticks.removing(moved, remaining: remaining)
+        ticks.removing(gone, from: search)
         if ticks != duplicateTicks { duplicateTicks = ticks }
-        if remaining != search { duplicates = .found(remaining) }
+        duplicates = .found(search.removing(gone))
     }
 
     // MARK: Ticks (the rules are `DuplicateTicks`)
@@ -88,6 +91,10 @@ extension ScanModel {
 
     func canToggle(_ copy: DuplicateCopy, in group: DuplicateGroup) -> Bool {
         duplicateTicks.canToggle(copy, in: group)
+    }
+
+    func tickBlock(_ copy: DuplicateCopy, in group: DuplicateGroup) -> DuplicateTickBlock? {
+        duplicateTicks.tickBlock(copy, in: group)
     }
 
     func setTicked(_ copy: DuplicateCopy, in group: DuplicateGroup, _ ticked: Bool) {
@@ -104,6 +111,10 @@ extension ScanModel {
 
     func bulkTickAction(of search: DuplicateSearch) -> BulkTick.Action {
         duplicateTicks.bulkAction(of: search)
+    }
+
+    func canApplyBulkTick(to search: DuplicateSearch) -> Bool {
+        duplicateTicks.canApplyBulk(to: search)
     }
 
     func applyBulkTick(to search: DuplicateSearch) {
