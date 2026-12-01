@@ -15,6 +15,8 @@ struct ContentView: View {
     /// volumes come, go and are renamed.
     @State private var volumes: [MountedVolume] = []
     @State private var volumesRevision = 0
+    /// The next target change is the app's own (a volume ejected or renamed): it starts no scan.
+    @State private var switchingQuietly = false
     @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
@@ -121,6 +123,11 @@ struct ContentView: View {
             .toolbar { toolbar }
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
                 if case let .success(url) = result {
+                    // "/" is the startup disk, which has its own entry.
+                    if TargetMenu.isStartupDisk(url.path(percentEncoded: false)) {
+                        target = .startupDisk
+                        return
+                    }
                     // Resolved here, once: the toolbar reads the name on every progress update.
                     chosenFolder = (url, ScanModel.root(of: .folder(url)).name)
                     target = .folder(url)
@@ -129,8 +136,10 @@ struct ContentView: View {
             .onChange(of: target) {
                 Self.remember(target)
                 // Its snapshot shows at once and refreshes; without one, picking another target
-                // mid-scan replaces the running scan, else nothing starts.
-                let running = model.isScanning || model.update != nil
+                // mid-scan replaces the running scan, else nothing starts. A switch the app made
+                // itself (a volume ejected or renamed) starts nothing.
+                let running = !switchingQuietly && (model.isScanning || model.update != nil)
+                switchingQuietly = false
                 if running { safety.rebuildApps() }
                 model.open(target, scanIfMissing: running)
             }
@@ -314,28 +323,62 @@ struct ContentView: View {
         model.open(target, scanIfMissing: true)
     }
 
-    /// The chosen folder was on a volume just ejected: the menu drops it and the startup disk
-    /// becomes the target, as at launch when the remembered folder is missing. Its snapshot stays,
-    /// for when the volume comes back.
-    private func volumeUnmounted(_ note: Notification) {
-        guard let volume = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL, let chosen = chosenFolder,
-              TargetMenu.isOn(chosen.url.path(percentEncoded: false), volume: volume.path(percentEncoded: false))
-        else { return }
-        chosenFolder = nil
-        target = .startupDisk
+    /// The chosen folder's path, the target's (nil: the startup disk) and the shown tree's root
+    /// (nil: none), as `TargetMenu.afterUnmount` / `afterRename` take them.
+    private var heldPaths: (chosen: String?, target: String?, shown: String?) {
+        let target: String? = if case let .folder(url) = target { url.path(percentEncoded: false) } else { nil }
+        return (chosenFolder?.url.path(percentEncoded: false), target, model.hasScan ? model.shownRootPath : nil)
     }
 
-    /// A renamed volume moves its mount point: the chosen folder on it moves along.
+    /// A volume was ejected: it leaves the menu at once. A tree shown of it goes (its work stops
+    /// first, so no scan starts), the chosen folder on it goes, and a target on it falls back to the
+    /// startup disk, as at launch when the remembered folder is missing. Its snapshot stays, for
+    /// when the volume comes back.
+    private func volumeUnmounted(_ note: Notification) {
+        let held = heldPaths
+        let change = TargetMenu.afterUnmount(note.userInfo ?? [:], chosen: held.chosen, target: held.target,
+                                             shown: held.shown, volumes: volumes)
+        volumes = change.volumes
+        if change.shown == .drop { model.clear() }
+        if change.chosen == .drop { chosenFolder = nil }
+        if change.target == .drop {
+            switchingQuietly = true
+            target = .startupDisk
+        }
+    }
+
+    /// A volume was renamed: its entry takes the new path and name at once, and the chosen folder
+    /// on it moves along with its snapshot (re-keyed off the main actor), then the target, so the
+    /// snapshot shows under the new paths and refreshes. A tree shown of it whose snapshot cannot
+    /// follow goes: its paths are dead.
     private func volumeRenamed(_ note: Notification) {
-        guard let new = note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL,
-              let old = note.userInfo?[NSWorkspace.oldVolumeURLUserInfoKey] as? URL, let chosen = chosenFolder,
-              let path = TargetMenu.renamed(chosen.url.path(percentEncoded: false), from: old.path(percentEncoded: false),
-                                            to: new.path(percentEncoded: false))
-        else { return }
-        let url = URL(filePath: path, directoryHint: .isDirectory)
-        let wasTarget = target == .folder(chosen.url)
-        chosenFolder = (url, ScanModel.root(of: .folder(url)).name)
-        if wasTarget { target = .folder(url) }
+        let held = heldPaths
+        let change = TargetMenu.afterRename(note.userInfo ?? [:], chosen: held.chosen, target: held.target,
+                                            shown: held.shown, volumes: volumes)
+        volumes = change.volumes
+        let movesShown = change.shown != .keep
+        guard case let .move(from, to) = change.chosen, let chosen = chosenFolder else {
+            if movesShown { model.clear() }
+            return
+        }
+        let movesTarget = change.target != .keep
+        // Its work reads dead paths.
+        if movesShown { model.cancel() }
+        let url = URL(filePath: to, directoryHint: .isDirectory)
+        let (rootPath, rootName) = ScanModel.root(of: .folder(url))
+        Task {
+            let moved = await Task.detached(priority: .userInitiated) {
+                SnapshotFolder.standard.moveFolder(from: from, to: rootPath, rootName: rootName)
+            }.value
+            // Another folder was chosen meanwhile.
+            guard chosenFolder?.url == chosen.url else { return }
+            if movesShown, !moved || !movesTarget { model.clear() }
+            chosenFolder = (url, rootName)
+            if movesTarget {
+                switchingQuietly = true
+                target = .folder(url)
+            }
+        }
     }
 
     /// Where the last target is remembered: "startupDisk", or a folder's path.
@@ -344,7 +387,7 @@ struct ContentView: View {
     /// The remembered folder, when the last target was one that still exists.
     private static func rememberedFolder() -> (url: URL, name: String)? {
         guard let path = UserDefaults.standard.string(forKey: lastTargetKey), path != "startupDisk",
-              FileManager.default.fileExists(atPath: path) else { return nil }
+              !TargetMenu.isStartupDisk(path), FileManager.default.fileExists(atPath: path) else { return nil }
         let url = URL(filePath: path, directoryHint: .isDirectory)
         return (url, ScanModel.root(of: .folder(url)).name)
     }

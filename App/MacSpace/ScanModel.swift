@@ -367,6 +367,46 @@ final class ScanModel {
         updateProgress = nil
     }
 
+    /// Stops the work under way and puts the window back to its empty state ("Nessuna analisi"),
+    /// as before any scan: the tree on screen names paths that are gone (its volume was ejected or
+    /// renamed, #82). No snapshot is saved or deleted.
+    func clear() {
+        cancel()
+        store = nil
+        shownTarget = nil
+        shownSaved = nil
+        shownScanDate = nil
+        shownSnapshotDate = nil
+        phase = .idle
+        hasScan = false
+        disk = nil
+        beginNavigation()
+        center = FileTree.root
+        hovered = nil
+        hoveredTile = nil
+        segments = []
+        tiles = []
+        biggest = []
+        breadcrumb = []
+        categoryTotals = [:]
+        ageTotals = [:]
+        verdicts = [:]
+        localCopyIDs = []
+        selectionWork = nil
+        selection = []
+        selectionHasLocalCopies = false
+        selectionTotal = 0
+        highlighted = []
+        resetList()
+        suggestions = []
+        suggestionTicks = [:]
+        pendingTrash = nil
+        pendingLocalCopy = nil
+        trashReport = nil
+        resetDuplicates()
+        storeGeneration += 1
+    }
+
     func drill(into node: NodeID) {
         // Even a drill into the current folder is the latest navigation: a pending goUp must not undo it.
         beginNavigation()
