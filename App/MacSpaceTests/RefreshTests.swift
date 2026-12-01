@@ -25,7 +25,7 @@ struct RefreshTests {
     private func scanThenChangeTheDisk(_ model: ScanModel, _ target: ScanTarget, in folder: ThrowawayFolder,
                                        root: String) async throws {
         model.start(target)
-        await model.settled()
+        try await settle(model)
         guard case let .done(summary) = model.phase, !summary.wasCancelled else {
             Issue.record("the first scan did not end: \(model.phase)")
             throw FirstScanFailed()
@@ -46,7 +46,7 @@ struct RefreshTests {
         try await scanThenChangeTheDisk(model, target, in: folder, root: root)
 
         model.open(target, scanIfMissing: true)
-        await model.settled()
+        try await settle(model)
 
         let store = try #require(model.store)
         #expect(await store.node(atPath: root + "/A/new.bin") != nil)
@@ -77,7 +77,7 @@ struct RefreshTests {
         #expect(model.update == nil)
         #expect(model.updateProgress == nil)
         gate.open()
-        await model.settled()
+        try await settle(model)
 
         #expect(model.update == nil)
         // The old tree stays: nothing of the disk's changes is in it.

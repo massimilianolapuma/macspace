@@ -15,7 +15,7 @@ struct ScanTests {
         let target = ScanTarget.folder(folder.scanRoot)
 
         model.start(target)
-        await model.settled()
+        try await settle(model)
 
         guard case let .done(summary) = model.phase else {
             Issue.record("the scan did not end: \(model.phase)")

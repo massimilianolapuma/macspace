@@ -19,7 +19,7 @@ struct TrashFlowTests {
         let (model, _) = try makeModel(trash: fakeTrash)
 
         model.start(target)
-        await model.settled()
+        try await settle(model)
         // The scan's end and the environment have landed: the Trash is available.
         try await waitUntil { model.trashUnavailableReason == nil }
         let store = try #require(model.store)

@@ -74,6 +74,35 @@ struct SupportTests {
         #expect(FileManager.default.fileExists(atPath: trashed))
         #expect(!FileManager.default.fileExists(atPath: file))
         #expect(trash.moved == [file])
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// A scan that never ends fails its test instead of hanging the run: `settle` gives up after
+    /// its timeout, and still returns once the work does end.
+    @MainActor @Test func settleGivesUpOnWorkThatNeverEnds() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("A/a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let root = ScanModel.root(of: target).path
+        let gate = GatedChangeHistory(answer: .folders([root + "/A"]), timeout: .seconds(10))
+        // Also when the test throws: nothing stays waiting at the gate.
+        defer { gate.open() }
+        let (model, _) = try makeModel(history: gate)
+        model.start(target)
+        try await settle(model)
+
+        // "Analizza": the refresh is held where it asks the history what changed.
+        model.open(target, scanIfMissing: true)
+        try await waitUntil { gate.asked }
+        await #expect(throws: (any Error).self) { try await settle(model, timeout: .milliseconds(300)) }
+
+        gate.open()
+        try await settle(model)
+        // The work was held by the gate until `open()`, not let through by its timeout.
+        #expect(!gate.timedOut)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
     }
 
     /// The host these tests run in stays inert: `ContentView` in a window would read and write the
