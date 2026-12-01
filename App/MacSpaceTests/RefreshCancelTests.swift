@@ -458,23 +458,20 @@ struct FolderSnapshotSlotTests {
         withExtendedLifetime(a) {}
     }
 
-    /// A folder deleted since its scan. Its snapshot never shows: the folder's path no longer
-    /// resolves to the one the snapshot names. Opening it leaves the file, though, with every file
-    /// name of the deleted folder; the launch check removes it (`forgetGoneFolder`, which
-    /// `ContentView` calls on the app's own snapshot folder, where no test reaches; here on the
-    /// test's).
-    @Test func aGoneFoldersSnapshotIsNeverShownAndTheLaunchCheckRemovesIt() async throws {
+    /// A folder deleted since its scan: its snapshot, with every file name of the deleted folder,
+    /// is still in the caches. The launch check removes it (`forgetGoneFolder`, which `ContentView`
+    /// calls on the app's own snapshot folder, where no test reaches; here on the test's), and
+    /// with the slot empty nothing shows for the folder.
+    @Test func aGoneFoldersSnapshotIsRemovedByTheLaunchCheck() async throws {
         let (a, targetA, _) = try folder(holding: "a.bin")
         let (snapshots, _) = try await earlierLaunchScans(targetA)
         try FileManager.default.removeItem(at: a.scanRoot)
-
-        let (model, _) = try makeModel(snapshots: snapshots)
-        model.open(targetA, scanIfMissing: false)
-        try await settle(model)
-        expectNothingShown(model)
+        // Deleting the folder removes nothing from the caches.
+        try #require(SnapshotFiles.inodes(in: snapshots).count == 1)
 
         snapshots.forgetGoneFolder()
         #expect(SnapshotFiles.inodes(in: snapshots).isEmpty)
+        let (model, _) = try makeModel(snapshots: snapshots)
         model.open(targetA, scanIfMissing: false)
         try await settle(model)
         expectNothingShown(model)

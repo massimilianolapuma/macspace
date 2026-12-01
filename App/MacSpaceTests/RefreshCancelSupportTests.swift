@@ -8,6 +8,8 @@ import Testing
 struct TestGateTests {
     @Test func passWaitsForOpen() async throws {
         let gate = TestGate(timeout: .seconds(30))
+        // Also when the test throws: nothing stays waiting at the gate.
+        defer { gate.open() }
         // Off the test's own thread: `pass` blocks.
         let waiting = Task.detached { gate.pass() }
         try await waitUntil { gate.asked }
