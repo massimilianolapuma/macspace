@@ -23,7 +23,7 @@ public enum PathChanges: Sendable, Equatable {
     /// have changed (#34).
     case folders(Set<String>, moved: Set<UInt64> = [])
     /// The history cannot say: dropped or wrapped events, the root changed, no history for the
-    /// device, a different UUID, or the query timed out. Walk everything.
+    /// device, a different UUID, or the query timed out or its task was cancelled. Walk everything.
     case untrusted
 }
 
@@ -293,9 +293,24 @@ public struct SystemChangeHistory: ChangeHistory {
         }
     }
 
+    /// Waits for `semaphore` until `deadline`; false at the deadline, or as soon as the task running
+    /// the query is cancelled (checked every `cancelCheck`). A refresh cancelled during its history
+    /// query (up to 30 s) then ends at once, and the request that cancelled it does not wait (#81).
+    static func wait(for semaphore: DispatchSemaphore, until deadline: DispatchTime) -> Bool {
+        while !Task.isCancelled {
+            let slice = min(deadline, .now() + cancelCheck)
+            if semaphore.wait(timeout: slice) == .success { return true }
+            if slice == deadline { return false }
+        }
+        return false
+    }
+
+    /// How often a query's wait looks for its task's cancellation.
+    static let cancelCheck: DispatchTimeInterval = .milliseconds(50)
+
     /// Every event after `eventID` at or below `realPaths`, up to now; nil when the stream cannot
     /// be started, the cookie cannot be written, or the replay or the cookie does not come back
-    /// within `timeout`.
+    /// within `timeout`, or the task running the query is cancelled meanwhile.
     private func events(since eventID: UInt64, realPaths: [String]) -> [Event]? {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("MacSpace-changes-\(UUID().uuidString)", isDirectory: true).path
@@ -339,13 +354,13 @@ public struct SystemChangeHistory: ChangeHistory {
             }
             started = FSEventStreamStart(stream)
             guard started else { return nil }
-            guard collector.historyDone.wait(timeout: deadline) == .success else { return nil }
+            guard Self.wait(for: collector.historyDone, until: deadline) else { return nil }
             let cookie = cookieFolder + "/cookie"
             let fd = open(cookie, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0o600)
             guard fd >= 0 else { return nil }
             close(fd)
             FSEventStreamFlushSync(stream)
-            guard collector.cookieSeen.wait(timeout: deadline) == .success else { return nil }
+            guard Self.wait(for: collector.cookieSeen, until: deadline) else { return nil }
             return collector.events()
         }
     }
