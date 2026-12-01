@@ -22,15 +22,6 @@ struct TargetModelTests {
         URL(filePath: path, directoryHint: .isDirectory)
     }
 
-    /// A target model on a scan model of the test's own (`makeModel`), reading `volumes` and
-    /// remembering in `memory`.
-    private func makeTargets(volumes: FakeVolumes = FakeVolumes(), memory: FakeTargetMemory = FakeTargetMemory(),
-                             history: any ChangeHistory = FakeChangeHistory(), snapshots: SnapshotFolder? = nil)
-        throws -> (targets: TargetModel, scan: ScanModel, snapshots: SnapshotFolder) {
-        let (scan, snapshots) = try makeModel(history: history, snapshots: snapshots)
-        return (TargetModel(scan: scan, readVolumes: { volumes.read() }, memory: memory), scan, snapshots)
-    }
-
     /// A throwaway folder playing the mounted volume "Esterno", beside a volume "Altro": picked
     /// under "Volumi" and scanned to its end, so its tree is on screen and its snapshot saved.
     private struct ScannedVolume {
@@ -77,8 +68,10 @@ struct TargetModelTests {
         #expect(f.targets.target == .folder(f.url))
         #expect(f.memory.string(forKey: Self.key) == f.root)
 
-        // The system ejects the volume, then says so.
-        f.volumes.set([f.other])
+        // The system ejects the volume, then says so. Its list by then also has a volume the
+        // notification says nothing of.
+        let arrived = MountedVolume(path: f.root + "-arrivato", name: "Arrivato")
+        f.volumes.set([f.other, arrived])
         f.targets.volumeUnmounted([NSWorkspace.volumeURLUserInfoKey: f.url])
 
         // At once: the volume left the menu, the chosen folder went, the target is the startup
@@ -98,6 +91,8 @@ struct TargetModelTests {
         #expect(f.scan.update == nil)
         // The volume's snapshot stays, for when it comes back.
         #expect(f.snapshots.load(.folder(path: f.root)) != nil)
+        // The list is read again after the eject: it is the system's, not only the one updated at once.
+        try await waitUntil { f.targets.volumes == [f.other, arrived] }
         // The fixtures go with the folder: it lives until here.
         withExtendedLifetime(f.folder) {}
     }
@@ -124,6 +119,46 @@ struct TargetModelTests {
         withExtendedLifetime(f.folder) {}
     }
 
+    /// The eject stops a refresh of the volume's own tree: nothing of it lands afterwards.
+    @Test func ejectingTheVolumeMidRefreshLeavesTheWindowEmpty() async throws {
+        let gate = GatedChangeHistory()
+        // Also when the test throws: nothing stays waiting at the gate.
+        defer { gate.open() }
+        let f = try await scannedVolume(history: gate)
+        // Whatever happens below, no work outlives the test.
+        defer { f.scan.cancel() }
+        // "Analizza" again: the refresh of the volume's tree is held at the gate.
+        f.scan.open(f.targets.target, scanIfMissing: true)
+        try await waitUntil { f.scan.update == .refresh && gate.asked }
+
+        f.volumes.set([f.other])
+        f.targets.volumeUnmounted([NSWorkspace.volumeURLUserInfoKey: f.url])
+
+        // At once: the refresh is stopped and the window is empty.
+        let stopped = f.scan.update == nil && !f.scan.isScanning
+        #expect(stopped)
+        #expect(!f.scan.hasScan)
+        #expect(f.scan.store == nil)
+        #expect(f.targets.target == .startupDisk)
+        // A net for the owner's disk, not an expectation: were work still under way here, a switch
+        // that was not quiet could have queued a scan of the real startup disk behind the gate.
+        // Stopping the model drops it before the gate lets it start.
+        if !stopped { f.scan.cancel() }
+
+        gate.open()
+        try await settle(f.scan, timeout: .seconds(10))
+
+        // Nothing of the stopped refresh landed, and no scan of the startup disk followed.
+        #expect(!f.scan.hasScan)
+        #expect(f.scan.store == nil)
+        #expect(f.scan.update == nil)
+        #expect(!f.scan.isScanning)
+        // The refresh was held by the gate until `open()`, not let through by its timeout.
+        #expect(!gate.timedOut)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(f.folder) {}
+    }
+
     // MARK: Rename
 
     @Test func renamingTheTargetsVolumeMovesTheTargetAndItsSnapshot() async throws {
@@ -139,20 +174,24 @@ struct TargetModelTests {
         try FileManager.default.moveItem(at: f.url, to: moved)
         let newRoot = ScanModel.root(of: .folder(moved)).path
         let renamed = MountedVolume(path: newRoot, name: "Rinominato")
-        f.volumes.set([renamed, f.other])
+        // The system's list by then also has a volume the notification says nothing of.
+        let arrived = MountedVolume(path: f.root + "-arrivato", name: "Arrivato")
+        f.volumes.set([renamed, f.other, arrived])
         f.targets.volumeRenamed([NSWorkspace.volumeURLUserInfoKey: moved,
                                  NSWorkspace.oldVolumeURLUserInfoKey: f.url,
                                  NSWorkspace.localizedVolumeNameUserInfoKey: "Rinominato"])
 
         // At once: the menu's entry has the new path and name.
         #expect(f.targets.volumes == [renamed, f.other])
+        // Then the list is read again after the rename: it is the system's.
+        try await waitUntil { f.targets.volumes == [renamed, f.other, arrived] }
         // The chosen folder and the target follow, once the snapshot is re-keyed: still that
         // volume, under its new path and name.
         try await waitUntil { f.targets.target == .folder(Self.directory(newRoot)) }
         #expect(f.targets.chosenFolder?.url == Self.directory(newRoot))
         #expect(f.targets.targetName == "rinominato")
         #expect(f.targets.icon == .volume)
-        #expect(f.targets.listedVolumes == [f.other])
+        #expect(f.targets.listedVolumes == [f.other, arrived])
         #expect(f.memory.string(forKey: Self.key) == newRoot)
         // The snapshot moved with it: it shows, as a snapshot, under the new paths, and its
         // refresh is held where it asks the history what changed.
@@ -172,6 +211,39 @@ struct TargetModelTests {
         #expect(f.snapshots.load(.folder(path: newRoot)) != nil)
         // The refresh was held by the gate until `open()`, not let through by its timeout.
         #expect(!gate.timedOut)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(f.folder) {}
+    }
+
+    /// The tree on screen is the renamed volume's, and there is no snapshot of it to re-key: its
+    /// paths are dead, so it goes, and the target still moves to the new path.
+    @Test func renamingAVolumeWithoutASnapshotClearsItsTreeAndMovesTheTarget() async throws {
+        let f = try await scannedVolume()
+        // Its snapshot is gone (as after another folder's took the one slot).
+        f.snapshots.forgetFolder()
+
+        let moved = f.url.deletingLastPathComponent().appending(path: "rinominato", directoryHint: .isDirectory)
+        try FileManager.default.moveItem(at: f.url, to: moved)
+        let newRoot = ScanModel.root(of: .folder(moved)).path
+        let renamed = MountedVolume(path: newRoot, name: "Rinominato")
+        f.volumes.set([renamed, f.other])
+        f.targets.volumeRenamed([NSWorkspace.volumeURLUserInfoKey: moved,
+                                 NSWorkspace.oldVolumeURLUserInfoKey: f.url,
+                                 NSWorkspace.localizedVolumeNameUserInfoKey: "Rinominato"])
+
+        // The chosen folder and the target follow the volume to its new path.
+        try await waitUntil { f.targets.target == .folder(Self.directory(newRoot)) }
+        #expect(f.targets.chosenFolder?.url == Self.directory(newRoot))
+        #expect(f.targets.targetName == "rinominato")
+        #expect(f.memory.string(forKey: Self.key) == newRoot)
+        // The tree went: the window is empty, and stays so (the switch starts no scan).
+        #expect(!f.scan.hasScan)
+        #expect(f.scan.store == nil)
+        try await settle(f.scan)
+        #expect(!f.scan.hasScan)
+        #expect(f.scan.store == nil)
+        #expect(!f.scan.isScanning)
+        #expect(f.snapshots.load(.folder(path: newRoot)) == nil)
         // The fixtures go with the folder: it lives until here.
         withExtendedLifetime(f.folder) {}
     }

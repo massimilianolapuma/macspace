@@ -53,6 +53,18 @@ func makeModel(history: any ChangeHistory = FakeChangeHistory(), trash: FakeTras
     return (model, snapshots)
 }
 
+/// A target model on a scan model of the test's own (`makeModel`, with `history` and `snapshots`),
+/// reading the mounted volumes from `volumes` and remembering the last target in `memory`. Tests
+/// build their target models through this, never `TargetModel(scan:)`, which reads and writes the
+/// owner's defaults and reads the real mounted volumes.
+@MainActor
+func makeTargets(volumes: FakeVolumes = FakeVolumes(), memory: FakeTargetMemory = FakeTargetMemory(),
+                 history: any ChangeHistory = FakeChangeHistory(), snapshots: SnapshotFolder? = nil)
+    throws -> (targets: TargetModel, scan: ScanModel, snapshots: SnapshotFolder) {
+    let (scan, snapshots) = try makeModel(history: history, snapshots: snapshots)
+    return (TargetModel(scan: scan, readVolumes: { volumes.read() }, memory: memory), scan, snapshots)
+}
+
 /// The disk actions of a model whose test gave no Trash: every action fails, nothing is touched.
 private struct NoDiskActions: DiskActions {
     func moveToTrash(_ path: String) throws -> String? { throw POSIXError(.EPERM) }
