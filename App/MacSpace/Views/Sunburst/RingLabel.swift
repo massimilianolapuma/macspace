@@ -197,8 +197,9 @@ final class LabelPlanner {
     private func makePlan(_ segment: ArcSegment, target: ArcPose, geometry: ChartGeometry,
                           context: GraphicsContext) -> LabelPlan? {
         guard let room = RingLabel.Room(target, geometry: geometry) else { return nil }
-        // Unreadable in every mode; protected in "Eliminabili", where the lock is the level's mark.
-        let locked = segment.flags.contains(.unreadable) || FusionPalette.FillSubject(segment).isLocked(in: mode)
+        // Unreadable or read in part in every mode; protected in "Eliminabili", where the lock is
+        // the level's mark.
+        let locked = ReadGap(flags: segment.flags) != nil || FusionPalette.FillSubject(segment).isLocked(in: mode)
         let lockRoom = locked ? 14.0 : 0
         let title = SunburstView.title(of: segment)
         if geometry.ringWidth >= 34,

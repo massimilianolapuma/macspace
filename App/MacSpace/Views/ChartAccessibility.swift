@@ -74,7 +74,7 @@ extension SegmentTooltip.Subject {
         }
         if let sentence = verdict?.sentence { parts.append(sentence) }
         if let app = verdict?.appName { parts.append(String(localized: "App: \(app)")) }
-        if flags.contains(.unreadable) { parts.append(String(localized: "Non leggibile")) }
+        if let gap = ReadGap(flags: flags) { parts.append(String(localized: gap.title)) }
         return parts.joined(separator: ", ")
     }
 }
