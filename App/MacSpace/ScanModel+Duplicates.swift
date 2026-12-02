@@ -27,7 +27,7 @@ extension ScanModel {
         duplicateTask?.cancel()
         duplicateSearchNumber += 1
         let number = duplicateSearchNumber
-        duplicateTicks = [:]
+        duplicateTicks = DuplicateTicks()
         duplicates = .searching(DuplicateProgress(done: 0, total: 0))
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         let throttle = ProgressThrottle(interval: .milliseconds(100)) { [weak self] progress in
@@ -63,69 +63,62 @@ extension ScanModel {
         duplicateTask = nil
         duplicateSearchNumber += 1
         if duplicates != .idle { duplicates = .idle }
-        if !duplicateTicks.isEmpty { duplicateTicks = [:] }
+        if !duplicateTicks.isEmpty { duplicateTicks = DuplicateTicks() }
         // A pending move of copies goes with them: its sheet closes (and its groups with it).
         if pendingDuplicateGroups != nil { pendingTrash = nil }
         pendingDuplicateGroups = nil
     }
 
-    /// After a move to the Trash: what moved leaves its group (a group left with one copy goes).
-    func dropTrashedDuplicates(_ moved: Set<NodeID>) {
+    /// After a move to the Trash: every copy gone from `store`'s tree, alone or inside a moved
+    /// folder, leaves its group (a group left with one copy goes), and the ticks follow
+    /// (`DuplicateTicks.removing`).
+    func dropTrashedDuplicates(from store: ScanStore) async {
         guard case let .found(search) = duplicates else { return }
-        for id in moved { duplicateTicks[id] = nil }
-        let remaining = search.removing(moved)
-        if remaining != search { duplicates = .found(remaining) }
+        let gone = await store.goneCopies(of: search)
+        // A new search, or a reset, meanwhile: its copies are not these.
+        guard !gone.isEmpty, store === self.store, case let .found(now) = duplicates, now == search else { return }
+        var ticks = duplicateTicks
+        ticks.removing(gone, from: search)
+        if ticks != duplicateTicks { duplicateTicks = ticks }
+        duplicates = .found(search.removing(gone))
     }
 
-    // MARK: Ticks
+    // MARK: Ticks (the rules are `DuplicateTicks`)
 
-    /// The user's tick, else the group's preselection.
     func isTicked(_ copy: DuplicateCopy, in group: DuplicateGroup) -> Bool {
-        duplicateTicks[copy.node] ?? group.preselected(copy)
+        duplicateTicks.isTicked(copy, in: group)
     }
 
-    /// Whether `copy` may be ticked: always untickable, and tickable unless it is the last copy of
-    /// its group still unticked (one copy always stays).
     func canToggle(_ copy: DuplicateCopy, in group: DuplicateGroup) -> Bool {
-        isTicked(copy, in: group) || group.copies.contains { $0.node != copy.node && !isTicked($0, in: group) }
+        duplicateTicks.canToggle(copy, in: group)
+    }
+
+    func tickBlock(_ copy: DuplicateCopy, in group: DuplicateGroup) -> DuplicateTickBlock? {
+        duplicateTicks.tickBlock(copy, in: group)
     }
 
     func setTicked(_ copy: DuplicateCopy, in group: DuplicateGroup, _ ticked: Bool) {
-        guard !ticked || canToggle(copy, in: group) else { return }
-        duplicateTicks[copy.node] = ticked
+        duplicateTicks.set(copy, in: group, ticked: ticked)
     }
 
-    /// The ticked copies of every group, in the section's order.
     func tickedDuplicates(_ search: DuplicateSearch) -> [DuplicateCopy] {
-        search.groups.flatMap { group in group.copies.filter { isTicked($0, in: group) } }
+        duplicateTicks.ticked(in: search)
     }
 
-    /// The footer checkbox's state (#45), over every copy of every group, hidden ones included. It is
-    /// never `.all`: one copy of each group always stays.
     func bulkTickState(of search: DuplicateSearch) -> BulkTick.State {
-        let copies = search.groups.reduce(0) { $0 + $1.copies.count }
-        return BulkTick.state(ticked: tickedDuplicates(search).count, of: copies)
+        duplicateTicks.bulkState(of: search)
     }
 
-    /// What a click on the footer checkbox does.
     func bulkTickAction(of search: DuplicateSearch) -> BulkTick.Action {
-        let preselected = search.groups.reduce(0) { sum, group in sum + group.copies.count(where: group.preselected) }
-        return BulkTick.action(for: bulkTickState(of: search), preselected: preselected)
+        duplicateTicks.bulkAction(of: search)
     }
 
-    /// A click on the footer checkbox: applies its action to every copy. "Tick all" keeps each
-    /// group's original.
+    func canApplyBulkTick(to search: DuplicateSearch) -> Bool {
+        duplicateTicks.canApplyBulk(to: search)
+    }
+
     func applyBulkTick(to search: DuplicateSearch) {
-        let action = bulkTickAction(of: search)
-        for group in search.groups {
-            for copy in group.copies {
-                switch action {
-                case .untickAll: duplicateTicks[copy.node] = false
-                case .restorePreselection: duplicateTicks[copy.node] = nil
-                case .tickAll: duplicateTicks[copy.node] = copy.node != group.original.node
-                }
-            }
-        }
+        duplicateTicks.applyBulk(to: search)
     }
 
     /// "Sposta nel Cestino…" of the section: the ticked copies, with their groups for the guard.

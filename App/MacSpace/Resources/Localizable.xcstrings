@@ -78,6 +78,9 @@
         }
       }
     },
+    "(accessibile ad altri)" : {
+
+    },
     "(originale)" : {
 
     },
@@ -115,6 +118,9 @@
     "1–2 anni fa" : {
 
     },
+    "Accessibili ad altri: restano tutte" : {
+
+    },
     "aggiornamento in corso" : {
 
     },
@@ -127,7 +133,7 @@
     "Alcune spuntate" : {
 
     },
-    "Almeno una copia resta" : {
+    "Almeno una tua copia resta" : {
 
     },
     "altre %lld app" : {
@@ -885,6 +891,9 @@
 
     },
     "un altro" : {
+
+    },
+    "Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta" : {
 
     },
     "Un'altra voce" : {
