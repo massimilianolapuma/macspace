@@ -247,6 +247,7 @@ struct TrashConfirmationSheet: View {
             statusLine("Spostamento nel Cestino…", warning: false, spinner: true)
         case .rechecking:
             // The title's words for the first run; here the last result stays on screen meanwhile.
+            // Never over the warning below: that one stays up, and the button waits under it.
             statusLine("Controllo degli elementi…", warning: false, spinner: true)
         case .changed:
             statusLine("La situazione è cambiata: controlla di nuovo l'elenco", warning: true, spinner: false)
@@ -393,23 +394,23 @@ struct TrashConfirmationSheet: View {
     /// verdict or availability changed.
     private func refreshRows() async -> Bool {
         guard let shown = candidates else { return false }
-        recheck.begin()
-        defer { recheck.end() }
-        let current = await model.trashVerdicts(shown.map(\.id))
-        guard generation == model.storeGeneration else { return false }
-        let changed = apply(current)
-        await runPreview(shown.map(\.id))
-        return changed
+        return await recheck.during {
+            let current = await model.trashVerdicts(shown.map(\.id))
+            guard generation == model.storeGeneration else { return false }
+            let changed = apply(current)
+            await runPreview(shown.map(\.id))
+            return changed
+        }
     }
 
     /// Runs the preview for `ids` again. The last result stays on screen meanwhile (no title or row
     /// flashing at each environment update, #22) and the move button waits for the new one.
     private func runPreview(_ ids: [NodeID]) async {
-        recheck.begin()
-        defer { recheck.end() }
-        previewRun += 1
-        let run = previewRun
-        show(await model.trashPreview(ids, keeping: keeping), run: run)
+        await recheck.during {
+            previewRun += 1
+            let run = previewRun
+            show(await model.trashPreview(ids, keeping: keeping), run: run)
+        }
     }
 
     /// Puts preview `run`'s result on screen, unless a later preview started, the store changed or
@@ -490,9 +491,7 @@ struct TrashConfirmationSheet: View {
         moving = true
         changedBeforeMove = false
         Task {
-            recheck.begin()
-            let current = await model.trashVerdicts(rows.map(\.id))
-            recheck.end()
+            let current = await recheck.during { await model.trashVerdicts(rows.map(\.id)) }
             guard generation == model.storeGeneration else {
                 moving = false
                 return

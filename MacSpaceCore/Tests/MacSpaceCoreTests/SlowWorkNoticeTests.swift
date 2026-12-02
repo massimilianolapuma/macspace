@@ -149,10 +149,38 @@ final class SteppedDelays {
         notice.begin()
         await settle()
         #expect(delays.asked.count == 2)
+        // The cancelled work's delay ends late, while the new work runs: not the new one's yet.
+        await delays.end(0)
+        #expect(!notice.isShown)
         await delays.end(1)
         #expect(notice.isShown)
         notice.end()
         #expect(!notice.isShown)
+    }
+
+    @Test func duringCountsTheWorkFromItsStartToItsReturn() async {
+        let delays = delays
+        let notice = notice
+        let found = await notice.during {
+            #expect(notice.isRunning)
+            #expect(!notice.isShown)
+            await delays.end(0)
+            #expect(notice.isShown)
+            return 7
+        }
+        #expect(found == 7)
+        #expect(!notice.isRunning)
+        #expect(!notice.isShown)
+    }
+
+    @Test func duringInsideDuringEndsWithTheOuterOne() async {
+        let notice = notice
+        await notice.during {
+            await notice.during { #expect(notice.isRunning) }
+            // The inner work returned, the outer still runs.
+            #expect(notice.isRunning)
+        }
+        #expect(!notice.isRunning)
     }
 }
 
@@ -171,12 +199,23 @@ final class SteppedDelays {
 }
 
 @Test func trashSheetStatusSaysASlowRecheckOverWhatItWillSettle() {
-    // The checks run again: what they find decides the rest, so the line says them first.
-    for changed in [false, true] {
+    // The checks run again: what they find decides whether the Trash's reason or their own result
+    // shows, so the line says them first.
+    for unavailable in [false, true] {
+        #expect(TrashSheetStatus.current(moving: false, movingSlowly: false, recheckShown: true,
+                                         titleSaysChecking: false, changedBeforeMove: false,
+                                         unavailableShown: unavailable) == .rechecking)
+    }
+}
+
+@Test func trashSheetStatusKeepsTheChangedWarningThroughARecheck() {
+    // The warning is why the checks run again, and it must be read: it stays up while they run and
+    // after, never replaced by their line and then shown again.
+    for recheck in [false, true] {
         for unavailable in [false, true] {
-            #expect(TrashSheetStatus.current(moving: false, movingSlowly: false, recheckShown: true,
-                                             titleSaysChecking: false, changedBeforeMove: changed,
-                                             unavailableShown: unavailable) == .rechecking)
+            #expect(TrashSheetStatus.current(moving: false, movingSlowly: false, recheckShown: recheck,
+                                             titleSaysChecking: false, changedBeforeMove: true,
+                                             unavailableShown: unavailable) == .changed)
         }
     }
 }

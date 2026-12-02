@@ -36,7 +36,7 @@ public final class SlowWorkNotice {
         self.wait = wait
     }
 
-    /// Work starts; every call must be followed by one `end`.
+    /// Work starts; every call must be followed by one `end` (`during` pairs them).
     public func begin() {
         running += 1
         guard running == 1 else { return }
@@ -46,6 +46,14 @@ public final class SlowWorkNotice {
             guard let self, !Task.isCancelled else { return }
             isShown = true
         }
+    }
+
+    /// Runs `work` as work of the notice: begun before it, ended when it returns, however it does.
+    /// What callers use, so no `begin` can be left without its `end` (a control held for good).
+    public func during<T>(_ work: @MainActor () async -> T) async -> T {
+        begin()
+        defer { end() }
+        return await work()
     }
 
     /// Work begun earlier ended. When it was the last, the notice goes.
