@@ -60,6 +60,31 @@ extension ScanModel {
         preview(selection.sorted(), clicked: nil)
     }
 
+    /// After a move to the Trash (#84): an open panel goes on without the files that went, `moved`
+    /// in `store` and whatever was below them, as `PreviewRules.panelItems(shown:items:afterMoving:)`
+    /// says: the next file when the one it showed went, closed when none is left. The Finder's own
+    /// preview does the same when the file it shows is trashed: it never shows what is in the Trash.
+    func dropFromPreview(_ moved: [NodeID], in store: ScanStore) async {
+        guard previewShown != nil, !moved.isEmpty else { return }
+        var paths: [String] = []
+        for id in moved {
+            if let path = await store.path(of: id) { paths.append(path) }
+        }
+        // Read now, in one go: the panel's arrows may have moved it meanwhile.
+        guard let shown = previewShown else { return }
+        func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+        guard let next = PreviewRules.panelItems(shown: path(shown), items: previewItems.map(path), afterMoving: paths)
+        else {
+            previewShown = nil
+            return
+        }
+        guard next.items.count != previewItems.count else { return }
+        let left = Set(next.items)
+        // The items first: the file shown must be among them when the panel looks it up.
+        previewItems = previewItems.filter { left.contains(path($0)) }
+        if next.shown != path(shown) { previewShown = previewItems.first { path($0) == next.shown } }
+    }
+
     /// Opens the panel on the files of `paths` still on this Mac (not gone, not evicted to the cloud
     /// since the scan), or beeps when the clicked one is not or none is left; nothing when a newer
     /// request started meanwhile.

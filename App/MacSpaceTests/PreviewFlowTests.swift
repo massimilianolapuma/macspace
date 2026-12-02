@@ -4,10 +4,11 @@ import Testing
 @testable import MacSpace
 
 /// "Anteprima" (Quick Look) on `ScanModel` (#84): which files a row hands the panel, from its menu
-/// and from VoiceOver alike. Only the model's panel state is read (`previewItems`, `previewShown`):
-/// the test host has no window, so no panel ever opens. The files are real, in a throwaway folder;
-/// the Trash is a folder of the test's. Serialized: each test runs a whole scan on the main actor,
-/// and waits on the model's own work.
+/// and from VoiceOver alike, and what an open panel goes on with after a move to the Trash. Only
+/// the model's panel state is read (`previewItems`, `previewShown`): the test host has no window,
+/// so no panel ever opens. The files are real, in a throwaway folder; the Trash is a folder of the
+/// test's. Serialized: each test runs a whole scan on the main actor, and waits on the model's own
+/// work.
 @Suite(.serialized) @MainActor
 struct PreviewFlowTests {
     // MARK: The items a row previews
@@ -83,6 +84,74 @@ struct PreviewFlowTests {
         withExtendedLifetime(fixture.folder) {}
     }
 
+    // MARK: After a move to the Trash
+
+    /// The file the panel shows goes to the Trash: the panel goes on with the next of its files,
+    /// and no longer holds the moved one.
+    @Test func trashingTheShownFileMovesThePanelToTheNextOne() async throws {
+        let fixture = try await scan(["a.bin", "b.bin", "c.bin"])
+        let model = fixture.model
+        try await open(model, on: ["a.bin", "b.bin", "c.bin"], showing: "b.bin", in: fixture)
+
+        try await trash(["b.bin"], in: fixture)
+
+        #expect(model.previewItems == [fixture.url("a.bin"), fixture.url("c.bin")])
+        #expect(model.previewShown == fixture.url("c.bin"))
+        withExtendedLifetime(fixture.folder) {}
+    }
+
+    /// Another of the panel's files goes: it keeps showing its file, without the moved one.
+    @Test func trashingAnotherFileOfThePanelKeepsWhatItShows() async throws {
+        let fixture = try await scan(["a.bin", "b.bin", "c.bin"])
+        let model = fixture.model
+        try await open(model, on: ["a.bin", "b.bin", "c.bin"], showing: "a.bin", in: fixture)
+
+        try await trash(["c.bin"], in: fixture)
+
+        #expect(model.previewItems == [fixture.url("a.bin"), fixture.url("b.bin")])
+        #expect(model.previewShown == fixture.url("a.bin"))
+        withExtendedLifetime(fixture.folder) {}
+    }
+
+    /// Everything the panel held goes: it closes.
+    @Test func trashingEveryFileOfThePanelClosesIt() async throws {
+        let fixture = try await scan(["a.bin", "b.bin", "c.bin"])
+        let model = fixture.model
+        try await open(model, on: ["a.bin", "b.bin"], showing: "a.bin", in: fixture)
+
+        try await trash(["a.bin", "b.bin"], in: fixture)
+
+        #expect(model.previewShown == nil)
+        // What stayed on disk was never the panel's.
+        #expect(FileManager.default.fileExists(atPath: fixture.path("c.bin")))
+        withExtendedLifetime(fixture.folder) {}
+    }
+
+    /// A folder goes with the file the panel shows inside it: that file leaves the panel too.
+    @Test func trashingAFolderTakesTheFilesBelowItOutOfThePanel() async throws {
+        let fixture = try await scan(["junk/deep/x.bin", "junk2/y.bin", "a.bin"])
+        let model = fixture.model
+        try await open(model, on: ["junk/deep/x.bin", "junk2/y.bin", "a.bin"], showing: "junk/deep/x.bin", in: fixture)
+
+        try await trash(["junk"], in: fixture)
+
+        #expect(model.previewItems == [fixture.url("junk2/y.bin"), fixture.url("a.bin")])
+        #expect(model.previewShown == fixture.url("junk2/y.bin"))
+        withExtendedLifetime(fixture.folder) {}
+    }
+
+    /// With no panel open, a move opens none.
+    @Test func trashingWithNoPanelOpenOpensNone() async throws {
+        let fixture = try await scan(["a.bin", "b.bin"])
+        let model = fixture.model
+        try #require(model.previewShown == nil)
+
+        try await trash(["a.bin"], in: fixture)
+
+        #expect(model.previewShown == nil)
+        withExtendedLifetime(fixture.folder) {}
+    }
+
     // MARK: Fixtures
 
     /// A scanned throwaway folder and the model showing it.
@@ -116,5 +185,23 @@ struct PreviewFlowTests {
         try await waitUntil { model.trashUnavailableReason == nil }
         return Fixture(folder: folder, model: model, store: try #require(model.store), trash: trash,
                        root: ScanModel.root(of: target).path)
+    }
+
+    /// "Anteprima" on `names`, showing `shown`: waits until the model's panel state says so.
+    private func open(_ model: ScanModel, on names: [String], showing shown: String, in fixture: Fixture) async throws {
+        model.preview(paths: names.map(fixture.path), clicked: fixture.path(shown))
+        try await waitUntil { model.previewShown == fixture.url(shown) }
+        try #require(model.previewItems == names.map(fixture.url))
+    }
+
+    /// Moves `names` to the fake Trash as the confirmation sheet does, and requires that they moved.
+    private func trash(_ names: [String], in fixture: Fixture) async throws {
+        var ids: [NodeID] = []
+        for name in names { ids.append(try await fixture.node(name)) }
+        let check = await fixture.model.trashVerdicts(ids)
+        try #require(check.allowed == Set(ids), "not allowed: \(check.verdicts)")
+        let outcome = await fixture.model.trash(ids, expectedVerdicts: check.verdicts, keeping: nil)
+        try #require(Set(outcome.moved.map(\.node)) == Set(ids), "skipped: \(outcome.skipped)")
+        #expect(Set(fixture.trash.moved) == Set(names.map(fixture.path)))
     }
 }

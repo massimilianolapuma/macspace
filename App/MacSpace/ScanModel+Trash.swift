@@ -165,6 +165,8 @@ extension ScanModel {
         history.insert(contentsOf: outcome.moved.map {
             HistoryEntry(name: $0.name, size: $0.size, date: now, trashedURL: $0.trashedPath.map { URL(filePath: $0) })
         }, at: 0)
+        // A Quick Look panel left open no longer shows them (#84), whatever store is on screen now.
+        await dropFromPreview(outcome.moved.map(\.node), in: store)
         // Verdicts on screen still follow the older environment: refresh them all, as an update does.
         if changed, store === self.store { updateEnvironment(live) }
         guard store === self.store, !outcome.moved.isEmpty else { return outcome }
