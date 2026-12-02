@@ -19,9 +19,15 @@ struct ScanDependencies: Sendable {
     /// refresh's saved listings where nothing changed). The app reads with it as given; a test
     /// holds a read there to act while the scanner is mid-read (#92).
     var listing: @Sendable (_ reader: @escaping ListingReader) -> ListingReader
-    /// How the model waits out what it shows for a moment (the rows a clicked "altri" lights up,
-    /// `ScanModel.mergedFlashTime`). The app sleeps; a test holds each wait and ends it itself (#83).
-    var pause: @MainActor @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+    /// How the model ends what it shows for a moment (the rows a clicked "altri" lights up,
+    /// `ScanModel.mergedFlashTime`): `then` runs once, on the main actor, when the time is up. The
+    /// app sleeps; a test holds each wait and runs its `then` itself (#83).
+    var pause: @MainActor @Sendable (Duration, _ then: @escaping @MainActor () -> Void) -> Void = { time, then in
+        Task {
+            try? await Task.sleep(for: time)
+            then()
+        }
+    }
 
     /// The real ones.
     static let live = ScanDependencies(

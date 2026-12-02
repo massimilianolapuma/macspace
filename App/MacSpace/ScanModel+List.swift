@@ -181,8 +181,7 @@ extension ScanModel {
         pendingMerged = nil
         let flash = mergedFlash.start(from: first)
         listScrollTarget = rows[first].id
-        Task {
-            await dependencies.pause(Self.mergedFlashTime)
+        dependencies.pause(Self.mergedFlashTime) { [self] in
             // Only this flash: one started since, even on the same "altri", runs its full time (#83).
             var ending = mergedFlash
             if ending.end(flash) { mergedFlash = ending }

@@ -55,7 +55,7 @@ func makeModel(history: any ChangeHistory = FakeChangeHistory(), trash: FakeTras
         changeHistory: { timeout in timeout == nil ? FakeChangeHistory() : history },
         hasFullDiskAccess: { false },
         listing: listing)
-    if let pauses { dependencies.pause = { await pauses.wait($0) } }
+    if let pauses { dependencies.pause = { pauses.hold($0, then: $1) } }
     let model = ScanModel(dependencies: dependencies)
     model.updateEnvironment(SafetyEnvironmentProvider.environment(apps: AppsIndex(records: [])))
     return (model, snapshots)

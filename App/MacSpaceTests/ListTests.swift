@@ -66,13 +66,67 @@ struct ListTests {
         try await waitUntil { pauses.started == 2 }
         #expect(pauses.asked == [ScanModel.mergedFlashTime, ScanModel.mergedFlashTime])
 
-        // The first click's time runs out: the second click's rows stay lit.
+        // The first click's time runs out (`end` runs what the model does then): the second
+        // click's rows stay lit.
         pauses.end(0)
-        try await waitUntil { pauses.ended == 1 }
         #expect(model.litRows.count == 25)
         // They go out with their own.
         pauses.end(1)
-        try await waitUntil { pauses.ended == 2 }
+        #expect(model.litRows.isEmpty)
+        withExtendedLifetime(folder) {}
+    }
+
+    @Test func mostraMenoPutsTheLitRowsOutAndTheNextFlashRunsItsFullTime() async throws {
+        let folder = try ThrowawayFolder()
+        try mergedFiles(in: folder, small: 25, empty: 0)
+        let pauses = HeldPauses()
+        defer { pauses.endAll() }
+        let (model, _) = try makeModel(pauses: pauses)
+        try await scan(.folder(folder.scanRoot), with: model)
+
+        try clickAltri(model)
+        try await waitUntil { pauses.started == 1 }
+        #expect(model.litRows.count == 25)
+        // "Mostra meno" while they are lit: the rows still shown go dark at once.
+        model.collapseList()
+        #expect(model.shownRows.count == ScanModel.biggestLimit)
+        #expect(model.litRows.isEmpty)
+        #expect(model.listScrollTarget == nil)
+
+        // The same "altri" again: the first click's time, still running, is not this flash's.
+        try clickAltri(model)
+        try await waitUntil { pauses.started == 2 }
+        #expect(model.litRows.count == 25)
+        pauses.end(0)
+        #expect(model.litRows.count == 25)
+        pauses.end(1)
+        #expect(model.litRows.isEmpty)
+        withExtendedLifetime(folder) {}
+    }
+
+    @Test func openingAnotherFolderPutsTheLitRowsOut() async throws {
+        let folder = try ThrowawayFolder()
+        try mergedFiles(in: folder, small: 25, empty: 0)
+        try folder.file("sub/inside.bin", bytes: Self.block)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let pauses = HeldPauses()
+        defer { pauses.endAll() }
+        let (model, _) = try makeModel(pauses: pauses)
+        try await scan(target, with: model)
+        let store = try #require(model.store)
+        let sub = try #require(await store.node(atPath: ScanModel.root(of: target).path + "/sub"))
+
+        try clickAltri(model)
+        try await waitUntil { pauses.started == 1 }
+        #expect(!model.litRows.isEmpty)
+        // Before the folder's own rows land, the rows still on screen are dark already.
+        model.drill(into: sub)
+        #expect(model.litRows.isEmpty)
+        #expect(!model.listExpanded)
+        await model.refreshViews()
+        #expect(model.litRows.isEmpty)
+        // The time of the flash left behind changes nothing where the user is now.
+        pauses.end(0)
         #expect(model.litRows.isEmpty)
         withExtendedLifetime(folder) {}
     }
@@ -239,7 +293,6 @@ struct ListTests {
         #expect(model.litRows.count == 5)
 
         pauses.end(0)
-        try await waitUntil { pauses.ended == 1 }
         #expect(model.litRows.isEmpty)
         withExtendedLifetime(folder) {}
     }
