@@ -39,15 +39,19 @@ func settle(_ model: ScanModel, timeout: Duration = .seconds(30)) async throws {
 ///
 /// `history` is what a refresh asks what changed since the tree it starts from (`ScanModel.update`);
 /// the stores get a history that reports no change, so a `GatedChangeHistory` holds only the refresh.
+/// `listing` wraps the reader of every folder a scan lists (a `GatedListing` holds one read).
 @MainActor
 func makeModel(history: any ChangeHistory = FakeChangeHistory(), trash: FakeTrash? = nil,
-               snapshots: SnapshotFolder? = nil) throws -> (ScanModel, SnapshotFolder) {
+               snapshots: SnapshotFolder? = nil,
+               listing: @escaping @Sendable (_ reader: @escaping ListingReader) -> ListingReader = { $0 })
+    throws -> (ScanModel, SnapshotFolder) {
     let snapshots = try snapshots ?? TemporarySnapshots.newFolder()
     let dependencies = ScanDependencies(
         snapshots: snapshots,
         diskActions: trash ?? NoDiskActions(),
         changeHistory: { timeout in timeout == nil ? FakeChangeHistory() : history },
-        hasFullDiskAccess: { false })
+        hasFullDiskAccess: { false },
+        listing: listing)
     let model = ScanModel(dependencies: dependencies)
     model.updateEnvironment(SafetyEnvironmentProvider.environment(apps: AppsIndex(records: [])))
     return (model, snapshots)

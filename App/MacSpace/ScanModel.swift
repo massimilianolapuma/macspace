@@ -721,7 +721,8 @@ final class ScanModel {
                 await refreshAfterInFlight()
             }
         }
-        let scanner = Scanner(rootPath: rootPath, boundary: boundary)
+        let scanner = Scanner(rootPath: rootPath, boundary: boundary,
+                              listing: dependencies.listing(Scanner.defaultReader))
         let summary = await scanner.scan(into: store) { latest.value = $0 }
         ticker.cancel()
         await ticker.value
@@ -868,8 +869,8 @@ final class ScanModel {
         }
         let store = ScanStore(rootName: rootName, rootPath: rootPath, history: dependencies.changeHistory(nil))
         if let size { await store.reserveCapacity(for: size) }
-        let scanner = reader.map { Scanner(rootPath: rootPath, boundary: boundary, listing: $0) }
-            ?? Scanner(rootPath: rootPath, boundary: boundary)
+        let scanner = Scanner(rootPath: rootPath, boundary: boundary,
+                              listing: dependencies.listing(reader ?? Scanner.defaultReader))
         let latest = LatestProgress()
         let ticker = Task {
             while !Task.isCancelled {
