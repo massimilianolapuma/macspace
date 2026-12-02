@@ -13,8 +13,11 @@ struct TreemapPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The tile this layer last hovered, so leaving the map never clears a list hover.
     @State private var mapHoveredID: String?
-    /// What a right-click acts on (#47): the last hover target, kept when the hover ends.
-    @State private var menuTarget: ChartMenuTarget = .nothing
+    /// The context menu (#47): what a right-click acts on (the last hover target, kept when the
+    /// hover ends), and whether it is open (#83).
+    @State private var menu = ChartMenu()
+    /// Tells this map's menu from the others when one opens.
+    @State private var menuWatch = ChartMenuWatch()
 
     var body: some View {
         Color.clear
@@ -24,23 +27,30 @@ struct TreemapPointerLayer: View {
                 switch phase {
                 case let .active(location):
                     pointer = location
+                    menuWatch.pointerSeen()
                     updateHover()
                 case .ended:
                     pointer = nil
-                    updateMenuTarget(.hoverEnded)
-                    if let id = model.hoveredTile?.id, id == mapHoveredID { model.hoveredTile = nil }
+                    updateMenu(.hoverEnded)
+                    // The open menu's tile stays lit: opening the menu is what ended the hover.
+                    if !menu.isOpen { endHover() }
                 }
             }
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
             .contextMenu {
-                ChartContextMenu(model: model, target: menuTarget) { updateMenuTarget(.menuActed) }
+                ChartContextMenu(model: model, target: menu.target) { updateMenu(.menuActed) }
+            }
+            .onMenuTracking {
+                if menuWatch.isOwnMenu(hovering: pointer != nil) { updateMenu(.menuOpened) }
+            } ended: {
+                updateMenu(.menuClosed)
             }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The tiles move under a still pointer: follow them while they settle.
-                updateMenuTarget(.chartChanged(shown: Set(model.tiles.compactMap(\.node))))
+                updateMenu(.chartChanged(shown: Set(model.tiles.compactMap(\.node))))
                 updateHover()
                 try? await Task.sleep(for: .seconds(max(motion.endsAt.timeIntervalSinceNow, 0) + 0.02))
                 if !Task.isCancelled { updateHover() }
@@ -72,9 +82,27 @@ struct TreemapPointerLayer: View {
         return hovered.node == nil || hovered.hasChildren
     }
 
-    private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
-        let next = menuTarget.applying(event)
-        if next != menuTarget { menuTarget = next }
+    /// Hands `event` to the menu. While the menu is open its target is lit as a hovered tile (the
+    /// hover layer draws it; no hover card, the pointer is on the menu), and let go when the menu
+    /// closes with the pointer still away from the map (#83).
+    private func updateMenu(_ event: ChartMenuTarget.Event) {
+        let wasOpen = menu.isOpen
+        var next = menu
+        next.apply(event)
+        if next != menu { menu = next }
+        if next.isOpen, !wasOpen {
+            if case let .node(node, _, _) = next.held, let tile = model.tiles.first(where: { $0.node == node }) {
+                mapHoveredID = tile.id
+                if model.hoveredTile != tile { model.hoveredTile = tile }
+            }
+        } else if wasOpen, !next.isOpen, pointer == nil {
+            endHover()
+        }
+    }
+
+    /// No tile is hovered any more, as far as this layer hovered it.
+    private func endHover() {
+        if let id = model.hoveredTile?.id, id == mapHoveredID { model.hoveredTile = nil }
     }
 
     private func updateHover() {
@@ -82,12 +110,12 @@ struct TreemapPointerLayer: View {
         Perf.interval("treemap updateHover") {
             let tile = motion.hitTest(pointer, canvas: canvas, at: .now)
             mapHoveredID = tile?.id
-            let menu: ChartMenuTarget = tile.flatMap { tile in tile.node.map {
+            let menuTarget: ChartMenuTarget = tile.flatMap { tile in tile.node.map {
                 .node($0, hasChildren: tile.hasChildren,
                       preview: PreviewRules.availability(kind: tile.kind, flags: tile.flags))
             } }
                 ?? .nothing
-            updateMenuTarget(.hovered(menu))
+            updateMenu(.hovered(menuTarget))
             if model.hoveredTile != tile { model.hoveredTile = tile }
         }
     }

@@ -15,8 +15,11 @@ struct SunburstPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The segment this layer last hovered, so leaving the chart never clears a list hover.
     @State private var chartHoveredID: String?
-    /// What a right-click acts on (#47): the last hover target, kept when the hover ends.
-    @State private var menuTarget: ChartMenuTarget = .nothing
+    /// The context menu (#47): what a right-click acts on (the last hover target, kept when the
+    /// hover ends), and whether it is open (#83).
+    @State private var menu = ChartMenu()
+    /// Tells this chart's menu from the others when one opens.
+    @State private var menuWatch = ChartMenuWatch()
 
     var body: some View {
         Color.clear
@@ -26,24 +29,30 @@ struct SunburstPointerLayer: View {
                 switch phase {
                 case let .active(location):
                     pointer = location
+                    menuWatch.pointerSeen()
                     updateHover()
                 case .ended:
                     pointer = nil
-                    updateMenuTarget(.hoverEnded)
-                    if hover.overCenter { hover.overCenter = false }
-                    if let id = model.hovered?.id, id == chartHoveredID { model.hovered = nil }
+                    updateMenu(.hoverEnded)
+                    // The open menu's element stays lit: opening the menu is what ended the hover.
+                    if !menu.isOpen { endHover() }
                 }
             }
             .onTapGesture(coordinateSpace: .local) { location in
                 click(at: location)
             }
             .contextMenu {
-                ChartContextMenu(model: model, target: menuTarget) { updateMenuTarget(.menuActed) }
+                ChartContextMenu(model: model, target: menu.target) { updateMenu(.menuActed) }
+            }
+            .onMenuTracking {
+                if menuWatch.isOwnMenu(hovering: pointer != nil) { updateMenu(.menuOpened) }
+            } ended: {
+                updateMenu(.menuClosed)
             }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
                 // The arcs move under a still pointer: follow them while they settle.
-                updateMenuTarget(.chartChanged(shown: Set(model.segments.compactMap(\.node))))
+                updateMenu(.chartChanged(shown: Set(model.segments.compactMap(\.node))))
                 updateHover()
                 try? await Task.sleep(for: .seconds(motion.duration + 0.02))
                 if !Task.isCancelled { updateHover() }
@@ -94,9 +103,35 @@ struct SunburstPointerLayer: View {
         return .segment(segment)
     }
 
-    private func updateMenuTarget(_ event: ChartMenuTarget.Event) {
-        let next = menuTarget.applying(event)
-        if next != menuTarget { menuTarget = next }
+    /// Hands `event` to the menu. While the menu is open its target is lit as a hovered element
+    /// (the hover layer draws it; no hover card, the pointer is on the menu), and let go when the
+    /// menu closes with the pointer still away from the chart (#83).
+    private func updateMenu(_ event: ChartMenuTarget.Event) {
+        let wasOpen = menu.isOpen
+        var next = menu
+        next.apply(event)
+        if next != menu { menu = next }
+        if next.isOpen, !wasOpen {
+            switch next.held {
+            case .center:
+                if !hover.overCenter { hover.overCenter = true }
+            case let .node(node, _, _):
+                if let segment = model.segments.first(where: { $0.node == node }) {
+                    chartHoveredID = segment.id
+                    if model.hovered != segment { model.hovered = segment }
+                }
+            case .nothing:
+                break
+            }
+        } else if wasOpen, !next.isOpen, pointer == nil {
+            endHover()
+        }
+    }
+
+    /// Nothing of the chart is hovered any more, as far as this layer hovered it.
+    private func endHover() {
+        if hover.overCenter { hover.overCenter = false }
+        if let id = model.hovered?.id, id == chartHoveredID { model.hovered = nil }
     }
 
     private func updateHover() {
@@ -107,7 +142,7 @@ struct SunburstPointerLayer: View {
             if hover.overCenter != overCenter { hover.overCenter = overCenter }
             let segment: ArcSegment? = if case let .segment(segment) = target { segment } else { nil }
             chartHoveredID = segment?.id
-            let menu: ChartMenuTarget = switch target {
+            let menuTarget: ChartMenuTarget = switch target {
             case .center: .center
             case let .segment(segment): segment.node.map {
                 .node($0, hasChildren: segment.hasChildren,
@@ -115,7 +150,7 @@ struct SunburstPointerLayer: View {
             } ?? .nothing
             case .none: .nothing
             }
-            updateMenuTarget(.hovered(menu))
+            updateMenu(.hovered(menuTarget))
             if model.hovered != segment { model.hovered = segment }
         }
     }
