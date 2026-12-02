@@ -54,6 +54,7 @@ struct ListTests {
         let folder = try ThrowawayFolder()
         try mergedFiles(in: folder, small: 25, empty: 0)
         let pauses = HeldPauses()
+        defer { pauses.endAll() }
         let (model, _) = try makeModel(pauses: pauses)
         try await scan(.folder(folder.scanRoot), with: model)
 
@@ -80,6 +81,7 @@ struct ListTests {
         let folder = try ThrowawayFolder()
         try mergedFiles(in: folder, small: 25, empty: 3)
         let pauses = HeldPauses()
+        defer { pauses.endAll() }
         let (model, _) = try makeModel(pauses: pauses)
         try await scan(.folder(folder.scanRoot), with: model)
 
@@ -221,6 +223,7 @@ struct ListTests {
         let folder = try ThrowawayFolder()
         try mergedFiles(in: folder, small: 5, empty: 1)
         let pauses = HeldPauses()
+        defer { pauses.endAll() }
         let (model, _) = try makeModel(pauses: pauses)
         try await scan(.folder(folder.scanRoot), with: model)
         #expect(!model.canExpandList)
@@ -247,6 +250,7 @@ struct ListTests {
         try folder.file("beside.bin", bytes: Self.block)
         let target = ScanTarget.folder(folder.scanRoot)
         let pauses = HeldPauses()
+        defer { pauses.endAll() }
         let (model, _) = try makeModel(pauses: pauses)
         try await scan(target, with: model)
         let store = try #require(model.store)

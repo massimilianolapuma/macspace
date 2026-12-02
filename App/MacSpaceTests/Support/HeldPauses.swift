@@ -2,7 +2,7 @@ import Foundation
 
 /// Test double for `ScanDependencies.pause`: every wait the model starts is held until the test
 /// ends it (`end`), in whatever order the test wants, so no test waits out a real delay or
-/// depends on one. A wait never ended by the test stays held; it goes with the test's model.
+/// depends on one. Use `defer { pauses.endAll() }`: a wait still held keeps its model alive.
 @MainActor
 final class HeldPauses {
     private var held: [CheckedContinuation<Void, Never>?] = []
@@ -27,5 +27,10 @@ final class HeldPauses {
         guard held.indices.contains(index), let continuation = held[index] else { return }
         held[index] = nil
         continuation.resume()
+    }
+
+    /// Ends every wait still held.
+    func endAll() {
+        for index in held.indices { end(index) }
     }
 }
