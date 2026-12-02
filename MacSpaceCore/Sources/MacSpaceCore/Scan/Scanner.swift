@@ -27,6 +27,7 @@ public struct ScanSummary: Sendable {
     public var partlyRead: Int
     public var totalSize: UInt64
     public var duration: Duration
+    /// The scan's task was cancelled before its reads drained: the tree may be incomplete (#92).
     public var wasCancelled: Bool
 }
 
@@ -176,6 +177,10 @@ public struct Scanner: Sendable {
                 }
             }
         }
+        // The loop sees a cancellation only while it has folders left to start: one that lands
+        // during the last reads cuts them short (their folders are unverified) with nothing left
+        // to start, and the scan must not then pass for complete (#92).
+        if Task.isCancelled { cancelled = true }
         unverified += pending.map(\.id)
         await store.markScanFinished(allowedDevices: boundary.allowedDevices, unverifiedDirectories: unverified,
                                      savedListings: fromSnapshot)

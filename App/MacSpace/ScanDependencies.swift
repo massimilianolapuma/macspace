@@ -15,6 +15,10 @@ struct ScanDependencies: Sendable {
     var changeHistory: @Sendable (_ timeout: DispatchTimeInterval?) -> any ChangeHistory
     /// Whether MacSpace has Full Disk Access now.
     var hasFullDiskAccess: @Sendable () -> Bool
+    /// The reader of every folder a scan lists, given the one the model picked (the disk's, or a
+    /// refresh's saved listings where nothing changed). The app reads with it as given; a test
+    /// holds a read there to act while the scanner is mid-read (#92).
+    var listing: @Sendable (_ reader: @escaping ListingReader) -> ListingReader
 
     /// The real ones.
     static let live = ScanDependencies(
@@ -23,5 +27,6 @@ struct ScanDependencies: Sendable {
         changeHistory: { timeout in
             if let timeout { SystemChangeHistory(timeout: timeout) } else { SystemChangeHistory() }
         },
-        hasFullDiskAccess: { FullDiskAccess.isGranted })
+        hasFullDiskAccess: { FullDiskAccess.isGranted },
+        listing: { $0 })
 }

@@ -13,6 +13,11 @@ struct SupportTests {
         #expect(live.diskActions is SystemDiskActions)
         #expect(live.changeHistory(nil) is SystemChangeHistory)
         #expect(live.changeHistory(.seconds(30)) is SystemChangeHistory)
+        // The reader the model picks is the one the scan reads with.
+        let sentinel = DirectoryListing(entries: [], isComplete: false, isFromSnapshot: true)
+        let reader = live.listing { _ throws(DirectoryReadError) in sentinel }
+        let listing = try? reader(DirectoryRequest(path: "/nowhere", device: 0, inode: 0))
+        #expect(listing?.isComplete == false && listing?.isFromSnapshot == true)
     }
 
     @Test func throwawayFolderIsRemovedWhenTheTestThrows() {
