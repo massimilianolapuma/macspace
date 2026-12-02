@@ -13,11 +13,9 @@ struct TreemapPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The tile this layer last hovered, so leaving the map never clears a list hover.
     @State private var mapHoveredID: String?
-    /// The context menu (#47): what a right-click acts on (the last hover target, kept when the
-    /// hover ends), and whether it is open (#83).
+    /// The context menu (#47): what a right-click acts on, and the tile the open menu was opened
+    /// on, lit until it closes (#83).
     @State private var menu = ChartMenu()
-    /// Tells this map's menu from the others when one opens.
-    @State private var menuWatch = ChartMenuWatch()
 
     var body: some View {
         Color.clear
@@ -27,13 +25,11 @@ struct TreemapPointerLayer: View {
                 switch phase {
                 case let .active(location):
                     pointer = location
-                    menuWatch.pointerSeen()
                     updateHover()
                 case .ended:
                     pointer = nil
-                    updateMenu(.hoverEnded)
-                    // The open menu's tile stays lit: opening the menu is what ended the hover.
-                    if !menu.isOpen { endHover() }
+                    // The open menu's tile stays lit, wherever the pointer went.
+                    if updateMenu(.hoverEnded).showsHover { endHover() }
                 }
             }
             .onTapGesture(coordinateSpace: .local) { location in
@@ -42,10 +38,18 @@ struct TreemapPointerLayer: View {
             .contextMenu {
                 ChartContextMenu(model: model, target: menu.target) { updateMenu(.menuActed) }
             }
-            .onMenuTracking {
-                if menuWatch.isOwnMenu(hovering: pointer != nil) { updateMenu(.menuOpened) }
-            } ended: {
-                updateMenu(.menuClosed)
+            .background {
+                // Says when a right-click is about to open the menu, and on what; when the menu
+                // has opened; when it has closed. SwiftUI says none of these.
+                ChartMenuProbe(pointer: pointer) { point in
+                    updateMenu(.contextClicked(on: menuTarget(motion.hitTest(point, canvas: canvas, at: .now))))
+                } opened: { point in
+                    updateMenu(.menuOpened(on: menuTarget(motion.hitTest(point, canvas: canvas, at: .now))))
+                } closed: {
+                    updateMenu(.menuClosed)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
@@ -59,7 +63,8 @@ struct TreemapPointerLayer: View {
 
     @ViewBuilder
     private var tooltip: some View {
-        if let pointer, let hovered = model.hoveredTile {
+        // No card while the menu is open: the lit tile is the menu's, not the pointer's.
+        if menu.showsHover, let pointer, let hovered = model.hoveredTile {
             let size = canvas.size
             let node = hovered.node
             SegmentTooltip(subject: .init(tile: hovered, verdict: node.flatMap { model.verdicts[$0] },
@@ -82,22 +87,43 @@ struct TreemapPointerLayer: View {
         return hovered.node == nil || hovered.hasChildren
     }
 
-    /// Hands `event` to the menu. While the menu is open its target is lit as a hovered tile (the
-    /// hover layer draws it; no hover card, the pointer is on the menu), and let go when the menu
-    /// closes with the pointer still away from the map (#83).
-    private func updateMenu(_ event: ChartMenuTarget.Event) {
-        let wasOpen = menu.isOpen
-        var next = menu
+    /// What a right-click on `tile` acts on (nil: no tile there).
+    private func menuTarget(_ tile: TreemapTile?) -> ChartMenuTarget {
+        tile.flatMap { tile in tile.node.map {
+            .node($0, hasChildren: tile.hasChildren,
+                  preview: PreviewRules.availability(kind: tile.kind, flags: tile.flags))
+        } }
+            ?? .nothing
+    }
+
+    /// Hands `event` to the menu and returns the menu after it. While the menu is open the tile
+    /// it was opened on is lit as a hovered one (the hover layer draws it) and the hover shows
+    /// nothing of its own; when it is no longer open the hover shows again, what the pointer is
+    /// over if it is over the map (#83).
+    @discardableResult
+    private func updateMenu(_ event: ChartMenuTarget.Event) -> ChartMenu {
+        let before = menu
+        var next = before
         next.apply(event)
-        if next != menu { menu = next }
-        if next.isOpen, !wasOpen {
-            if case let .node(node, _, _) = next.held, let tile = model.tiles.first(where: { $0.node == node }) {
-                mapHoveredID = tile.id
-                if model.hoveredTile != tile { model.hoveredTile = tile }
-            }
-        } else if wasOpen, !next.isOpen, pointer == nil {
-            endHover()
+        guard next != before else { return next }
+        menu = next
+        guard next.held != before.held else { return next }
+        switch next.held {
+        case let .node(node, _, _):
+            show(model.tiles.first { $0.node == node })
+        case .center:
+            // The map has no center.
+            show(nil)
+        case .nothing:
+            if let pointer { show(motion.hitTest(pointer, canvas: canvas, at: .now)) } else { endHover() }
         }
+        return next
+    }
+
+    /// Lights `tile` as the hovered tile of the map (nil: none).
+    private func show(_ tile: TreemapTile?) {
+        mapHoveredID = tile?.id
+        if model.hoveredTile != tile { model.hoveredTile = tile }
     }
 
     /// No tile is hovered any more, as far as this layer hovered it.
@@ -109,14 +135,9 @@ struct TreemapPointerLayer: View {
         guard let pointer else { return }
         Perf.interval("treemap updateHover") {
             let tile = motion.hitTest(pointer, canvas: canvas, at: .now)
-            mapHoveredID = tile?.id
-            let menuTarget: ChartMenuTarget = tile.flatMap { tile in tile.node.map {
-                .node($0, hasChildren: tile.hasChildren,
-                      preview: PreviewRules.availability(kind: tile.kind, flags: tile.flags))
-            } }
-                ?? .nothing
-            updateMenu(.hovered(menuTarget))
-            if model.hoveredTile != tile { model.hoveredTile = tile }
+            // Told to the menu also while it is open (it is what a right-click acts on once it
+            // has closed), but then not shown: the light stays on the menu's tile.
+            if updateMenu(.hovered(menuTarget(tile))).showsHover { show(tile) }
         }
     }
 

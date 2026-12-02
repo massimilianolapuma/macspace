@@ -15,11 +15,9 @@ struct SunburstPointerLayer: View {
     @State private var pointer: CGPoint?
     /// The segment this layer last hovered, so leaving the chart never clears a list hover.
     @State private var chartHoveredID: String?
-    /// The context menu (#47): what a right-click acts on (the last hover target, kept when the
-    /// hover ends), and whether it is open (#83).
+    /// The context menu (#47): what a right-click acts on, and the element the open menu was
+    /// opened on, lit until it closes (#83).
     @State private var menu = ChartMenu()
-    /// Tells this chart's menu from the others when one opens.
-    @State private var menuWatch = ChartMenuWatch()
 
     var body: some View {
         Color.clear
@@ -29,13 +27,11 @@ struct SunburstPointerLayer: View {
                 switch phase {
                 case let .active(location):
                     pointer = location
-                    menuWatch.pointerSeen()
                     updateHover()
                 case .ended:
                     pointer = nil
-                    updateMenu(.hoverEnded)
-                    // The open menu's element stays lit: opening the menu is what ended the hover.
-                    if !menu.isOpen { endHover() }
+                    // The open menu's element stays lit, wherever the pointer went.
+                    if updateMenu(.hoverEnded).showsHover { endHover() }
                 }
             }
             .onTapGesture(coordinateSpace: .local) { location in
@@ -44,10 +40,18 @@ struct SunburstPointerLayer: View {
             .contextMenu {
                 ChartContextMenu(model: model, target: menu.target) { updateMenu(.menuActed) }
             }
-            .onMenuTracking {
-                if menuWatch.isOwnMenu(hovering: pointer != nil) { updateMenu(.menuOpened) }
-            } ended: {
-                updateMenu(.menuClosed)
+            .background {
+                // Says when a right-click is about to open the menu, and on what; when the menu
+                // has opened; when it has closed. SwiftUI says none of these.
+                ChartMenuProbe(pointer: pointer) { point in
+                    updateMenu(.contextClicked(on: menuTarget(target(at: point))))
+                } opened: { point in
+                    updateMenu(.menuOpened(on: menuTarget(target(at: point))))
+                } closed: {
+                    updateMenu(.menuClosed)
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
             }
             .pointerStyle(isOverTarget ? .link : nil)
             .task(id: motionGeneration) {
@@ -61,7 +65,8 @@ struct SunburstPointerLayer: View {
 
     @ViewBuilder
     private var tooltip: some View {
-        if let pointer, let hovered = model.hovered {
+        // No card while the menu is open: the lit element is the menu's, not the pointer's.
+        if menu.showsHover, let pointer, let hovered = model.hovered {
             let size = geometry.size
             let node = hovered.node
             SegmentTooltip(subject: .init(segment: hovered, verdict: node.flatMap { model.verdicts[$0] },
@@ -103,29 +108,48 @@ struct SunburstPointerLayer: View {
         return .segment(segment)
     }
 
-    /// Hands `event` to the menu. While the menu is open its target is lit as a hovered element
-    /// (the hover layer draws it; no hover card, the pointer is on the menu), and let go when the
-    /// menu closes with the pointer still away from the chart (#83).
-    private func updateMenu(_ event: ChartMenuTarget.Event) {
-        let wasOpen = menu.isOpen
-        var next = menu
-        next.apply(event)
-        if next != menu { menu = next }
-        if next.isOpen, !wasOpen {
-            switch next.held {
-            case .center:
-                if !hover.overCenter { hover.overCenter = true }
-            case let .node(node, _, _):
-                if let segment = model.segments.first(where: { $0.node == node }) {
-                    chartHoveredID = segment.id
-                    if model.hovered != segment { model.hovered = segment }
-                }
-            case .nothing:
-                break
-            }
-        } else if wasOpen, !next.isOpen, pointer == nil {
-            endHover()
+    /// What a right-click on `target` acts on.
+    private func menuTarget(_ target: Target) -> ChartMenuTarget {
+        switch target {
+        case .center: .center
+        case let .segment(segment): segment.node.map {
+            .node($0, hasChildren: segment.hasChildren,
+                  preview: PreviewRules.availability(kind: segment.kind, flags: segment.flags))
+        } ?? .nothing
+        case .none: .nothing
         }
+    }
+
+    /// Hands `event` to the menu and returns the menu after it. While the menu is open the
+    /// element it was opened on is lit as a hovered one (the hover layer draws it) and the hover
+    /// shows nothing of its own; when it is no longer open the hover shows again, what the
+    /// pointer is over if it is over the chart (#83).
+    @discardableResult
+    private func updateMenu(_ event: ChartMenuTarget.Event) -> ChartMenu {
+        let before = menu
+        var next = before
+        next.apply(event)
+        guard next != before else { return next }
+        menu = next
+        guard next.held != before.held else { return next }
+        switch next.held {
+        case .center:
+            show(.center)
+        case let .node(node, _, _):
+            show(model.segments.first { $0.node == node }.map(Target.segment) ?? .none)
+        case .nothing:
+            if let pointer { show(target(at: pointer)) } else { endHover() }
+        }
+        return next
+    }
+
+    /// Lights `target` as the hovered element of the chart.
+    private func show(_ target: Target) {
+        let overCenter = target == .center
+        if hover.overCenter != overCenter { hover.overCenter = overCenter }
+        let segment: ArcSegment? = if case let .segment(segment) = target { segment } else { nil }
+        chartHoveredID = segment?.id
+        if model.hovered != segment { model.hovered = segment }
     }
 
     /// Nothing of the chart is hovered any more, as far as this layer hovered it.
@@ -138,20 +162,9 @@ struct SunburstPointerLayer: View {
         guard let pointer else { return }
         Perf.interval("updateHover") {
             let target = self.target(at: pointer)
-            let overCenter = target == .center
-            if hover.overCenter != overCenter { hover.overCenter = overCenter }
-            let segment: ArcSegment? = if case let .segment(segment) = target { segment } else { nil }
-            chartHoveredID = segment?.id
-            let menuTarget: ChartMenuTarget = switch target {
-            case .center: .center
-            case let .segment(segment): segment.node.map {
-                .node($0, hasChildren: segment.hasChildren,
-                      preview: PreviewRules.availability(kind: segment.kind, flags: segment.flags))
-            } ?? .nothing
-            case .none: .nothing
-            }
-            updateMenu(.hovered(menuTarget))
-            if model.hovered != segment { model.hovered = segment }
+            // Told to the menu also while it is open (it is what a right-click acts on once it
+            // has closed), but then not shown: the light stays on the menu's element.
+            if updateMenu(.hovered(menuTarget(target))).showsHover { show(target) }
         }
     }
 
