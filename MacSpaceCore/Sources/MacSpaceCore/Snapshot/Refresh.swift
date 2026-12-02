@@ -75,7 +75,7 @@ extension SavedScan {
     ///   - is in the snapshot, reached through its parent's listing, with the request's device and
     ///     inode (a folder replaced by another at the same path differs, and only its parent was
     ///     reported changed);
-    ///   - was neither unreadable nor unverified (partial, never listed) there;
+    ///   - was neither unreadable, nor read in part, nor unverified (partial, never listed) there;
     ///   - has a known (non-zero) inode, as has every entry of its saved listing: 0 means "unknown",
     ///     which the Trash checks skip, so a snapshot never hands one over (#61);
     ///   - is not a directory moved since the snapshot (its inode in `moved`), nor below one: a
@@ -149,7 +149,8 @@ private final class SavedListings: Sendable {
     func vouches(for node: NodeID, _ request: DirectoryRequest) -> Bool {
         let i = Int(node)
         let slot = tree.dirSlots[i]
-        return slot >= 0 && tree.flags[i].isDisjoint(with: [.unreadable, .removed]) && !unverified.contains(node)
+        return slot >= 0 && tree.flags[i].isDisjoint(with: [.unreadable, .partlyRead, .removed])
+            && !unverified.contains(node)
             && tree.inodes[i] != 0 && tree.inodes[i] == request.inode && tree.dirDevices[Int(slot)] == request.device
     }
 

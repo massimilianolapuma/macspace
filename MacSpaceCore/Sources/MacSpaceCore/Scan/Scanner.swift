@@ -24,8 +24,10 @@ public struct ScanSummary: Sendable {
     public var unreadable: Int
     /// Directories read only in part: the file system left an entry out (`DirectoryListing.isComplete`
     /// false), the tree had no room for its entries (#65), or it was full before the folder's turn
-    /// came, so it was never read (#85); not a read cut short by cancellation. Each is marked
-    /// `NodeFlags.partlyRead`.
+    /// came, so it was never read (#85). Each is marked `NodeFlags.partlyRead`. A read cut short
+    /// by cancellation does not count, nor does a folder a cancelled scan never started; the
+    /// folders still queued when the tree fills do, in a cancelled scan too: no scan would have
+    /// read them.
     public var partlyRead: Int
     public var totalSize: UInt64
     public var duration: Duration

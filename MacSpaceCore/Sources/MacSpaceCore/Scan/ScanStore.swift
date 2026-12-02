@@ -44,6 +44,11 @@ public actor ScanStore {
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
     /// out), left out for room, or never read because the tree was full (`NodeFlags.partlyRead`).
     var unverifiedDirectories: Set<NodeID> = []
+    /// Every folder marked `.partlyRead` and every folder above one, up to the root
+    /// (`markPartlyRead`; for a restored store, found again from the tree's flags): whether a
+    /// folder is, or holds, one read in part is asked for every item on screen (`hasLocalCopy`),
+    /// so it must not cost a walk of what the folder holds.
+    var holdingPartlyRead: Set<NodeID> = []
     /// Directories (by `FileTree.directorySlot`) whose listing a refresh took from a saved scan
     /// (`SavedScan.listingReader`), not from disk: what they hold, names, kinds, inodes, flags and
     /// times, is only what the snapshot file says, and any process of the user can rewrite that
@@ -151,7 +156,29 @@ public actor ScanStore {
         // Read from a file, every listing is the file's word; from a store in memory, its own.
         snapshotListings = saved.snapshotListings ?? FolderSet(all: tree.directoryCount)
         unverifiedListings = snapshotListings
+        // By the flag, not by `unverifiedDirectories`: the two are saved apart.
+        var holding: Set<NodeID> = []
+        tree.forEachNode(with: .partlyRead) { Self.addAncestry(of: $0, in: tree, to: &holding) }
+        holdingPartlyRead = holding
     }
+
+    /// Adds `id` and every folder above it to `holding`, stopping at the first one already there
+    /// (whatever is above it is there too).
+    private static func addAncestry(of id: NodeID, in tree: FileTree, to holding: inout Set<NodeID>) {
+        var node: NodeID? = id
+        while let current = node, holding.insert(current).inserted { node = tree.parent(current) }
+    }
+
+    /// Marks the folder `id` `.partlyRead` and records it, with every folder above it, in
+    /// `holdingPartlyRead`. The one way the scan sets the flag.
+    private func markPartlyRead(_ id: NodeID) {
+        tree.insertFlags(.partlyRead, for: id)
+        Self.addAncestry(of: id, in: tree, to: &holdingPartlyRead)
+    }
+
+    /// Whether `id` is a folder the scan read only in part, or holds one at any depth: what it
+    /// holds is then not all in the tree, and its size is a floor. O(1).
+    func holdsPartlyRead(_ id: NodeID) -> Bool { holdingPartlyRead.contains(id) }
 
     /// What `insert` added.
     public struct Inserted: Sendable {
@@ -212,7 +239,7 @@ public actor ScanStore {
             let bytes = creditLeftOut(entries, to: parent)
             return Inserted(descend: [], bytes: bytes, isComplete: false, treeIsFull: tree.isFull)
         }
-        if listedInPart { tree.insertFlags(.partlyRead, for: parent) }
+        if listedInPart { markPartlyRead(parent) }
         dropVerdicts()
         let prefix = parentPath.hasSuffix("/") ? parentPath : parentPath + "/"
         let parentContext = tree.context(parent)
@@ -278,7 +305,7 @@ public actor ScanStore {
     /// node, and without one a link in the tree would count the same bytes again. Subfolders are
     /// not read, so the size is a floor, as the mark says.
     private func creditLeftOut(_ entries: [DirectoryEntry], to parent: NodeID) -> UInt64 {
-        tree.insertFlags(.partlyRead, for: parent)
+        markPartlyRead(parent)
         let context = tree.context(parent)
         var byCategory: [FileCategory: UInt64] = [:]
         var bytes: UInt64 = 0
@@ -295,7 +322,7 @@ public actor ScanStore {
     /// `.partlyRead` and unverified, like a folder left out for room: nothing of them is known (#85).
     public func markLeftUnread(_ folders: [NodeID]) {
         for id in folders where !tree.flags(id).contains(.removed) {
-            tree.insertFlags(.partlyRead, for: id)
+            markPartlyRead(id)
             unverifiedDirectories.insert(id)
         }
         dropVerdicts()

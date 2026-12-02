@@ -321,6 +321,11 @@ public final class FileTree {
         flagsStore[Int(id)].formUnion(flags)
     }
 
+    /// Calls `body` on every node carrying all of `flags`, in ID order. O(nodes).
+    func forEachNode(with flags: NodeFlags, _ body: (NodeID) -> Void) {
+        for i in flagsStore.indices where flagsStore[i].isSuperset(of: flags) { body(NodeID(i)) }
+    }
+
     public func name(_ id: NodeID) -> String {
         nameBytes.withUnsafeBufferPointer { String(decoding: $0[nameRange(id)], as: UTF8.self) }
     }

@@ -2,7 +2,8 @@
 extension ScanStore {
     /// Leftovers, caches and installers worth at least `SafetyRules.suggestionMinSize`, safe or
     /// caution only, then large downloaded cloud files (`cloudCopies`), in that order; empty
-    /// groups are omitted. May be called mid-scan (provisional).
+    /// groups are omitted. May be called mid-scan (provisional). Never a folder the scan read only
+    /// in part (`.partlyRead`, #85): its size is a floor, and the Trash always refuses it.
     public func suggestions() -> [Suggestion] {
         let home = SafetyTables.normalized(environment.home)
         let lib = home + "/Library"
@@ -10,7 +11,7 @@ extension ScanStore {
 
         func item(_ id: NodeID, reasons: Set<SafetyReason>) -> SuggestionItem? {
             let flags = tree.flags(id)
-            guard !flags.contains(.removed), !flags.contains(.dataless),
+            guard !flags.contains(.removed), !flags.contains(.dataless), !flags.contains(.partlyRead),
                   tree.size(id) >= SafetyRules.suggestionMinSize else { return nil }
             let verdict = judged(id)
             guard verdict.level == .safe || verdict.level == .caution, reasons.contains(verdict.reason),
