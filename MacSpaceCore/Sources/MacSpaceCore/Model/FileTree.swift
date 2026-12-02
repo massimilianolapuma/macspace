@@ -64,6 +64,11 @@ public final class FileTree {
         /// What the fields can address, past which `addChild` traps: node IDs and the count are
         /// `Int32` (a snapshot decodes up to `Int32.max - 1` nodes), `nameEnds` offsets `UInt32`.
         static let fieldWidths = Limits(nodes: Int(Int32.max) - 1, nameBytes: Int(UInt32.max))
+
+        /// The room for names under which the tree counts as full (`FileTree.isFull`): a millionth
+        /// of the budget, at least one byte. Of the standard budget it is 1 KiB, more than the
+        /// longest name a volume gives an entry (255 UTF-16 units on HFS+: up to 765 bytes).
+        var leastNameRoom: Int { max(1, nameBytes >> 20) }
     }
 
     /// `rootCategory` is the root directory's context, `.other` for none; `rootFlags` are its flags; `now` is the time ages
@@ -108,6 +113,34 @@ public final class FileTree {
     /// Whether `nodes` more nodes holding `nameBytes` bytes of names in all still fit `limits`. O(1).
     func hasRoom(nodes: Int, nameBytes: Int) -> Bool {
         nodes <= limits.nodes - count && nameBytes <= limits.nameBytes - self.nameBytes.count
+    }
+
+    /// Whether the tree is full: no room for one more node, or less than `Limits.leastNameRoom`
+    /// bytes left for names, so that an entry with a long name may not fit. A scan then stops
+    /// reading the folders still queued (#85): it would discard nearly all of them, and reading
+    /// the rest of the disk for the few small enough to fit in what is left is wasted. O(1).
+    var isFull: Bool { !hasRoom(nodes: 1, nameBytes: limits.leastNameRoom) }
+
+    /// Adds to the directory `id` bytes that no node stands for, by category: the direct files of a
+    /// folder left out for room (#85), which cost no node and no name. They count in its size and
+    /// category totals and in every ancestor's, as a directory's own size does, so `remove` takes
+    /// them back with it. Their ages are not kept: they count as `.unknown`, which is how
+    /// `init(storage:now:)` finds them again (`sizes` and `categoryBytes` are saved). O(depth).
+    func addUnlisted(_ bytes: [FileCategory: UInt64], to id: NodeID) {
+        precondition(dirSlots[Int(id)] >= 0, "FileTree.addUnlisted: not a directory")
+        revision &+= 1
+        let ageColumn = AgeBucket.unknown.rawValue
+        for (category, amount) in bytes where amount > 0 {
+            let column = Int(category.rawValue)
+            var p = id
+            while p >= 0 {
+                let i = Int(p)
+                sizes[i] &+= amount
+                categoryBytes[Int(dirSlots[i]) * Self.categoryCount + column] &+= amount
+                ageBytes[Int(dirSlots[i]) * Self.ageCount + ageColumn] &+= amount
+                p = parents[i]
+            }
+        }
     }
 
     /// Adds a node, then adds its size to `parent` and every ancestor, to their sizes, their
@@ -390,7 +423,8 @@ public final class FileTree {
     }
 
     /// A tree holding `storage`, with ages measured from `now`: each directory's age totals are
-    /// rebuilt from its files' sizes and last uses, as `addChild` would have added them at `now`.
+    /// rebuilt from its files' sizes and last uses, as `addChild` would have added them at `now`;
+    /// the bytes a directory holds beyond its children's (`addUnlisted`) count as `.unknown`.
     /// Removed nodes add nothing (they were subtracted). Precondition: `storage` is consistent
     /// (`SavedScan`'s decoding checks it).
     init(storage: Storage, now: UInt32, limits: Limits = .standard) {
@@ -415,10 +449,18 @@ public final class FileTree {
         var ages = ContiguousArray<UInt64>(repeating: 0, count: storage.dirDevices.count * ageCount)
         // Children always have larger IDs than their parent: in reverse ID order, a directory's
         // row is complete when it is added to its parent's.
-        for i in stride(from: parents.count - 1, through: 1, by: -1) {
+        let unknown = AgeBucket.unknown.rawValue
+        for i in stride(from: parents.count - 1, through: 0, by: -1) {
             guard !flagsStore[i].contains(.removed) else { continue }
-            let parentRow = Int(dirSlots[Int(parents[i])]) * ageCount
             let slot = Int(dirSlots[i])
+            if slot >= 0 {
+                // What the directory holds beyond its children (`addUnlisted`, #85) has no age.
+                var listed: UInt64 = 0
+                for column in 0..<ageCount { listed &+= ages[slot * ageCount + column] }
+                ages[slot * ageCount + unknown] &+= sizes[i] &- listed
+            }
+            guard i > 0 else { break }
+            let parentRow = Int(dirSlots[Int(parents[i])]) * ageCount
             if slot >= 0 {
                 for column in 0..<ageCount { ages[parentRow + column] &+= ages[slot * ageCount + column] }
             } else {

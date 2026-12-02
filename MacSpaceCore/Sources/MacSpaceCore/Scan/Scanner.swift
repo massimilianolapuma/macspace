@@ -23,7 +23,9 @@ public struct ScanSummary: Sendable {
     /// Directories that could not be read.
     public var unreadable: Int
     /// Directories read only in part: the file system left an entry out (`DirectoryListing.isComplete`
-    /// false) or the tree had no room for its entries (#65), not a read cut short by cancellation.
+    /// false), the tree had no room for its entries (#65), or it was full before the folder's turn
+    /// came, so it was never read (#85); not a read cut short by cancellation. Each is marked
+    /// `NodeFlags.partlyRead`.
     public var partlyRead: Int
     public var totalSize: UInt64
     public var duration: Duration
@@ -127,6 +129,8 @@ public struct Scanner: Sendable {
         var files = 0, directories = 0, unreadable = 0, partlyRead = 0
         var bytes: UInt64 = 0
         var cancelled = false
+        /// The tree has no room left (`ScanStore.Inserted.treeIsFull`): no more folders are read.
+        var treeIsFull = false
         /// Directories whose listing is missing (never read, the scan was cancelled) or partial
         /// (an entry was left out, or the read was cut short by cancellation).
         var unverified: [NodeID] = []
@@ -160,15 +164,24 @@ public struct Scanner: Sendable {
                 case .unreadable:
                     unreadable += 1
                 case let .read(id, children, fileCount, directoryCount, byteCount, partial, incomplete, skipped,
-                               saved):
+                               saved, full):
                     if partial { unverified.append(id) }
                     unreadable += skipped
                     if saved { fromSnapshot.append(id) }
                     if incomplete { partlyRead += 1 }
+                    if full { treeIsFull = true }
                     pending.append(contentsOf: children)
                     files += fileCount
                     directories += directoryCount
                     bytes &+= byteCount
+                }
+                // Nothing read from here on would fit: the queued folders are not read to be
+                // discarded, they count as read in part as they are (#85). Reads already in flight
+                // end on their own, and what they queue stops here too.
+                if treeIsFull, !pending.isEmpty {
+                    partlyRead += pending.count
+                    await store.markLeftUnread(pending.map(\.id))
+                    pending.removeAll()
                 }
                 if let progress, clock.now - lastReport >= Self.progressInterval {
                     lastReport = clock.now
@@ -196,12 +209,14 @@ public struct Scanner: Sendable {
         /// system reported an error for, or a malformed record, was left out) or was cut short by
         /// cancellation, so the directory's contents are not all known (`unverifiedDirectories`).
         /// `incomplete`: the file system left an entry out (not cancellation), or the tree had no room
-        /// for the entries (`ScanStore.Inserted.isComplete`), counted in `partlyRead`.
+        /// for the entries (`ScanStore.Inserted.isComplete`), counted in `partlyRead`; `bytes` are
+        /// then its direct files' (#85).
         /// `unreadable`: subfolders added unreadable without a read (`ScanStore.Inserted.unreadable`).
         /// `saved`: the listing came from a saved scan (`DirectoryListing.isFromSnapshot`).
+        /// `full`: the tree is full after this folder (`ScanStore.Inserted.treeIsFull`).
         case read(id: NodeID, children: [(id: NodeID, request: DirectoryRequest)], files: Int, directories: Int,
                   bytes: UInt64,
-                  partial: Bool, incomplete: Bool, unreadable: Int, saved: Bool)
+                  partial: Bool, incomplete: Bool, unreadable: Int, saved: Bool, full: Bool)
         case unreadable
         case skipped(NodeID)
     }
@@ -228,19 +243,21 @@ public struct Scanner: Sendable {
         // `read` also stops early (incomplete) once cancelled: only an incomplete listing of a task
         // still running is the file system's doing.
         let cancelled = Task.isCancelled
-        let inserted = await store.insert(entries, under: id, parentPath: path, boundary: boundary)
-        // Left out because the tree is full (#65): read in part, and none of it counted.
-        guard inserted.isComplete else {
-            return .read(id: id, children: [], files: 0, directories: 0, bytes: 0, partial: true, incomplete: true,
-                         unreadable: 0, saved: listing.isFromSnapshot)
-        }
         let incomplete = !listing.isComplete && !cancelled
+        let inserted = await store.insert(entries, under: id, parentPath: path, boundary: boundary,
+                                          listedInPart: incomplete)
+        // Left out because the tree has no room (#65): read in part, none of its entries counted,
+        // only its direct files' bytes (#85).
+        guard inserted.isComplete else {
+            return .read(id: id, children: [], files: 0, directories: 0, bytes: inserted.bytes, partial: true,
+                         incomplete: true, unreadable: 0, saved: listing.isFromSnapshot, full: inserted.treeIsFull)
+        }
         let partial = !listing.isComplete || cancelled
         let children = inserted.descend.map {
             (id: $0.id, request: DirectoryRequest(path: $0.path, device: $0.device, inode: $0.inode))
         }
         return .read(id: id, children: children, files: files, directories: directories,
                      bytes: inserted.bytes, partial: partial, incomplete: incomplete, unreadable: inserted.unreadable,
-                     saved: listing.isFromSnapshot)
+                     saved: listing.isFromSnapshot, full: inserted.treeIsFull)
     }
 }

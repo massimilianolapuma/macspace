@@ -58,14 +58,15 @@ private let boundary = ScanBoundary(allowedDevices: [1], excludedPaths: [])
     let over = await store.insert([entry("long-name-1"), entry("long-name-2")], under: a, parentPath: "/x/a",
                                   boundary: boundary)
     #expect(!over.isComplete)
-    #expect(over.bytes == 0 && over.descend.isEmpty)
+    // None of its entries, only its two files' bytes (#85).
+    #expect(over.bytes == 200 && over.descend.isEmpty)
     #expect(await store.childCount(of: a) == 0)
     #expect(await store.unverifiedDirectories == [a])
 
     let fits = await store.insert([entry("f")], under: b, parentPath: "/x/b", boundary: boundary)
     #expect(fits.isComplete && fits.bytes == 100)
     #expect(await store.childCount(of: b) == 1)
-    #expect(await store.rootSize() == 100)
+    #expect(await store.rootSize() == 300)
     #expect(await store.unverifiedDirectories == [a])
 }
 
@@ -104,13 +105,14 @@ private let boundary = ScanBoundary(allowedDevices: [1], excludedPaths: [])
     #expect(summary.files == 1)   // only what the tree holds
     let allocated = try #require(try kept.resourceValues(forKeys: [.totalFileAllocatedSizeKey])
         .totalFileAllocatedSize)
-    #expect(summary.totalSize == UInt64(allocated))
+    // The folder left out keeps its three files' bytes, without their names (#85).
+    #expect(summary.totalSize == 4 * UInt64(allocated))
     let outer = try #require(await store.node(atPath: fx.root.path + "/outer"))
     let big = try #require(await store.node(atPath: fx.root.path + "/outer/big"))
     #expect(await store.node(atPath: fx.root.path + "/small/f") != nil)
     #expect(await store.childCount(of: big) == 0)
     #expect(await store.unverifiedDirectories == [big])
-    #expect(await store.row(outer)?.size == 0)
+    #expect(await store.row(outer)?.size == 3 * UInt64(allocated))
 
     // The Trash treats the folder, and every folder holding it, as not fully seen.
     await store.setEnvironment(.system(home: fx.root.path, apps: .empty))
