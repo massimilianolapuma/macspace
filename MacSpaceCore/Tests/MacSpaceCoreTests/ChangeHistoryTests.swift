@@ -76,6 +76,39 @@ import Testing
         #expect(history.changes(since: other, under: [a], devices: [a: dev]) == [a: .untrusted])
     }
 
+    /// A query in a cancelled task answers at once, untrusted, whatever its timeout: a refresh
+    /// cancelled during the history query must not hold up the next request for 30 s (#81).
+    @Test func aCancelledQueryIsUntrustedAtOnce() async throws {
+        let fx = try Fixture(); defer { fx.cleanup() }
+        try fx.dir("a")
+        let start = try baseline(fx)
+        let a = fx.root.path + "/a", dev = try device(fx)
+        let slow = SystemChangeHistory(timeout: .seconds(30))
+        let query = Task.detached {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return slow.changes(since: start, under: [a], devices: [a: dev])
+        }
+        let answer = await query.value
+        #expect(answer == [a: .untrusted])
+    }
+
+    /// The query's waits (the replay, the cookie) give up as soon as their task is cancelled, long
+    /// before the deadline (#81); otherwise they end when signalled or at the deadline.
+    @Test func aWaitEndsWhenItsTaskIsCancelled() async {
+        let never = DispatchSemaphore(value: 0)
+        let began = ContinuousClock.now
+        let waiting = Task.detached { SystemChangeHistory.wait(for: never, until: .now() + .seconds(30)) }
+        try? await Task.sleep(for: .milliseconds(100))
+        waiting.cancel()
+        let waited = await waiting.value
+        #expect(!waited)
+        #expect(ContinuousClock.now - began < .seconds(5))
+        let signalled = DispatchSemaphore(value: 0)   // not created at 1: dispatch traps on its release
+        signalled.signal()
+        #expect(SystemChangeHistory.wait(for: signalled, until: .now() + .seconds(30)))
+        #expect(!SystemChangeHistory.wait(for: never, until: .now() + .milliseconds(120)))
+    }
+
     // MARK: - Mapping events to paths (no FSEvents)
 
     private typealias Event = SystemChangeHistory.Event
