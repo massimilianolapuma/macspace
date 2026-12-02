@@ -51,8 +51,11 @@ public struct SnapshotFolder: Sendable {
     }
 
     /// The snapshot saved for `target`; nil when there is none, when it is not valid (it is then
-    /// deleted), or when the folder snapshot is another folder's (deleted too: only the last folder
-    /// is kept). A link in place of the file is deleted, never read.
+    /// deleted), or when the folder snapshot is another folder's. That one stays: only the last
+    /// folder's is kept, and it is replaced once the next folder's scan ends and is saved, not when
+    /// that folder is picked (a scan of it cancelled would leave neither, #81). Whose it is comes
+    /// from its header alone: another folder's is neither hashed nor decoded. A link in place of
+    /// the file is deleted, never read.
     public func load(_ target: SavedScan.Target) -> SavedScan? {
         guard let dir = try? openFolder(creating: false) else { return nil }
         defer { close(dir) }
@@ -64,8 +67,17 @@ public struct SnapshotFolder: Sendable {
             return nil
         }
         defer { close(fd) }
-        guard let data = Self.mapped(fd),
-              let saved = try? SavedScan(decoding: data), saved.target == target else {
+        guard let data = Self.mapped(fd), let stored = SavedScan.storedTarget(of: data) else {
+            unlinkat(dir, name, 0)
+            return nil
+        }
+        if stored != target {
+            // Another folder's, in the folder slot: kept (above). Anything else there is not valid.
+            if case .folder = stored, case .folder = target { return nil }
+            unlinkat(dir, name, 0)
+            return nil
+        }
+        guard let saved = try? SavedScan(decoding: data), saved.target == target else {
             unlinkat(dir, name, 0)
             return nil
         }
@@ -81,11 +93,24 @@ public struct SnapshotFolder: Sendable {
         return (try? save(saved.moved(to: new, rootName: rootName))) != nil
     }
 
-    /// Deletes the folder snapshot (the folder it was taken of is gone).
-    public func forgetFolder() {
+    /// Deletes the folder snapshot when the folder it was taken of is gone (read from its header):
+    /// at launch, so a deleted folder's file names do not stay in the caches. Another folder's,
+    /// still there, stays (#81). A link in place of the file is deleted, never read.
+    public func forgetGoneFolder() {
         guard let dir = try? openFolder(creating: false) else { return }
         defer { close(dir) }
-        unlinkat(dir, Self.name(of: .folder(path: "")), 0)
+        let name = Self.name(of: .folder(path: ""))
+        let fd = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else {
+            if errno == ELOOP { unlinkat(dir, name, 0) }
+            return
+        }
+        defer { close(fd) }
+        guard let data = Self.mapped(fd), case let .folder(path) = SavedScan.storedTarget(of: data),
+              FileManager.default.fileExists(atPath: path) else {
+            unlinkat(dir, name, 0)
+            return
+        }
     }
 
     /// Opens the snapshot folder without following a link at any component below `base`.

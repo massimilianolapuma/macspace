@@ -220,7 +220,10 @@ struct TargetModelTests {
     @Test func renamingAVolumeWithoutASnapshotClearsItsTreeAndMovesTheTarget() async throws {
         let f = try await scannedVolume()
         // Its snapshot is gone (as after another folder's took the one slot).
-        f.snapshots.forgetFolder()
+        for name in SnapshotFiles.inodes(in: f.snapshots).keys {
+            try FileManager.default.removeItem(at: f.snapshots.url.appending(path: name, directoryHint: .notDirectory))
+        }
+        try #require(f.snapshots.load(.folder(path: f.root)) == nil)
 
         let moved = f.url.deletingLastPathComponent().appending(path: "rinominato", directoryHint: .isDirectory)
         try FileManager.default.moveItem(at: f.url, to: moved)
@@ -430,6 +433,32 @@ struct TargetModelTests {
         try await settle(scan)
         #expect(!scan.hasScan)
         #expect(snapshots.load(.folder(path: root)) == nil)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// The launch check judges the snapshot by the folder it was taken of, not by the last target
+    /// (#81): a gone folder's snapshot goes even when the startup disk was the last target.
+    @Test func aGoneFoldersSnapshotGoesAtLaunchWhateverTheLastTarget() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let root = ScanModel.root(of: target).path
+        // An earlier launch scanned the folder, then the startup disk was picked.
+        let (earlier, snapshots) = try makeModel()
+        earlier.start(target)
+        try await settle(earlier)
+        try #require(snapshots.load(.folder(path: root)) != nil)
+        let memory = FakeTargetMemory([Self.key: "startupDisk"])
+        // The folder is gone by this launch.
+        try FileManager.default.removeItem(at: folder.scanRoot)
+
+        let (targets, scan, _) = try makeTargets(memory: memory, snapshots: snapshots)
+        targets.openLastTarget()
+        try await settle(scan)
+
+        #expect(SnapshotFiles.inodes(in: snapshots).isEmpty)
+        #expect(memory.string(forKey: Self.key) == "startupDisk")
         // The fixtures go with the folder: it lives until here.
         withExtendedLifetime(folder) {}
     }

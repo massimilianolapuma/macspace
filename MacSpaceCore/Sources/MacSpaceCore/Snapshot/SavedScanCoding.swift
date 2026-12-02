@@ -142,6 +142,28 @@ extension SavedScan {
         try w.put(ContiguousArray(scanDevices))
     }
 
+    /// The target an encoded snapshot names, read from its header alone (no checksum, nothing
+    /// past it): which slot's snapshot it is, without hashing or decoding hundreds of MB. Nil when
+    /// the bytes do not begin as a snapshot of this format. Says nothing of whether the rest holds.
+    static func storedTarget(of data: Data) -> Target? {
+        let digestSize = SHA256.byteCount
+        guard data.count >= Self.magic.count + 4 + digestSize, data.prefix(Self.magic.count) == Self.magic else {
+            return nil
+        }
+        var r = Reader(data: data, end: data.count - digestSize)
+        r.offset = data.startIndex + Self.magic.count
+        do throws(SavedScanError) {
+            guard try r.get() as UInt32 == Self.formatVersion else { return nil }
+            switch try r.get() as UInt8 {
+            case 0: return .startupDisk
+            case 1: return .folder(path: try r.string())
+            default: return nil
+            }
+        } catch {
+            return nil
+        }
+    }
+
     public init(decoding data: Data) throws(SavedScanError) {
         let digestSize = SHA256.byteCount
         guard data.count >= Self.magic.count, data.prefix(Self.magic.count) == Self.magic else { throw .notASnapshot }

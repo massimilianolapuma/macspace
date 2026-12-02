@@ -226,11 +226,12 @@ final class TargetModel {
         memory.set(value, forKey: Self.lastTargetKey)
     }
 
-    /// The remembered folder is gone: its snapshot goes too, and the startup disk is remembered.
+    /// The folder snapshot goes when the folder it was taken of is gone (whichever folder it is,
+    /// never another still there, #81); the remembered folder gone, the startup disk is remembered.
     private func forgetMissingFolder() {
+        scan.dependencies.snapshots.forgetGoneFolder()
         guard let path = memory.string(forKey: Self.lastTargetKey), path != "startupDisk",
               !FileManager.default.fileExists(atPath: path) else { return }
-        scan.dependencies.snapshots.forgetFolder()
         remember(.startupDisk)
     }
 }
