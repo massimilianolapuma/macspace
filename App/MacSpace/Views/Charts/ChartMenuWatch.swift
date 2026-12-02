@@ -9,16 +9,20 @@ import SwiftUI
 ///
 /// - `clicked`: a context click on the chart reached the app, at this point of the layer. Told
 ///   before the click is handed on, so before SwiftUI builds the menu; a click made while a menu
-///   is open goes to that menu and is only told once the menu has closed and the click is handed on.
+///   is open goes to that menu and is only told once the menu has closed and the click is handed
+///   on. It answers whether the click is handed on at all (`ChartMenu.handsOn`): a click that is
+///   not opens no menu.
 /// - `opened`: a menu started, opened by a context click at this point of the layer.
 /// - `closed`: a menu stopped, or a click that is no context click on the chart reached the app.
+///   With where the pointer is on the layer then (the click's place, or the pointer's own when
+///   a menu stopped); nil: not on it, or not known.
 struct ChartMenuProbe: NSViewRepresentable {
     /// The pointer's place in the layer as the hover gives it (nil: not over it), to check the
     /// probe's own reading of where a click falls against (`ChartMenu.geometryAgrees`).
     let pointer: CGPoint?
-    let clicked: (CGPoint) -> Void
+    let clicked: (CGPoint) -> Bool
     let opened: (CGPoint) -> Void
-    let closed: () -> Void
+    let closed: (CGPoint?) -> Void
 
     func makeCoordinator() -> ChartMenuWatch { ChartMenuWatch() }
 
@@ -54,9 +58,9 @@ struct ChartMenuProbe: NSViewRepresentable {
 /// so a mouse-down seen here also means no menu is open.
 @MainActor
 final class ChartMenuWatch {
-    var clicked: (CGPoint) -> Void = { _ in }
+    var clicked: (CGPoint) -> Bool = { _ in true }
     var opened: (CGPoint) -> Void = { _ in }
-    var closed: () -> Void = {}
+    var closed: (CGPoint?) -> Void = { _ in }
 
     private weak var view: NSView?
     private var observers: [any NSObjectProtocol] = []
@@ -76,13 +80,13 @@ final class ChartMenuWatch {
                 MainActor.assumeIsolated { self?.menuBegan() }
             },
             center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] _ in
-                MainActor.assumeIsolated { self?.closed() }
+                MainActor.assumeIsolated { self?.menuEnded() }
             },
         ]
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self] event in
-            // Local monitors run on the main thread.
-            MainActor.assumeIsolated { self?.mouseDown(event) }
-            return event
+            // Local monitors run on the main thread. A click not handed on goes no further.
+            let handedOn = MainActor.assumeIsolated { self?.mouseDown(event) ?? true }
+            return handedOn ? event : nil
         }
     }
 
@@ -104,23 +108,53 @@ final class ChartMenuWatch {
         verified = ChartMenu.geometryAgrees((pointer.x, pointer.y), (worked.x, worked.y))
     }
 
-    private func mouseDown(_ event: NSEvent) {
-        if let point = ownPoint(of: event) { clicked(point) } else { closed() }
+    /// A mouse-down the app is about to hand on; false: it must not be.
+    private func mouseDown(_ event: NSEvent) -> Bool {
+        if let place = contextClickPlace(of: event) { return clicked(place) }
+        closed(place(of: event))
+        return true
     }
 
     private func menuBegan() {
-        guard let event = NSApp.currentEvent, let point = ownPoint(of: event) else { return }
-        opened(point)
+        guard let event = NSApp.currentEvent, let place = contextClickPlace(of: event) else { return }
+        opened(place)
     }
 
-    /// Where on the layer `event` is, when it is a context click on it (`ChartMenu.isOwn`).
-    private func ownPoint(of event: NSEvent) -> CGPoint? {
+    private func menuEnded() {
+        closed(pointerPlace())
+    }
+
+    /// Where on the layer `event` is, when it is a context click on it (`ChartMenu.isOwn`). Not
+    /// while a sheet is up on the window: the chart takes no click then.
+    private func contextClickPlace(of event: NSEvent) -> CGPoint? {
         guard let view, let window = view.window else { return nil }
         let point = view.convert(event.locationInWindow, from: nil)
-        let own = ChartMenu.isOwn(contextClick: Self.isContextClick(event), sameWindow: event.window === window,
+        let own = ChartMenu.isOwn(contextClick: Self.isContextClick(event),
+                                  sameWindow: event.window === window && window.attachedSheet == nil,
                                   verified: verified, point: (point.x, point.y),
                                   size: (view.bounds.width, view.bounds.height))
         return own ? point : nil
+    }
+
+    /// Where on the layer `event` is; nil when it is not on it (`ChartMenu.isOnChart`).
+    private func place(of event: NSEvent) -> CGPoint? {
+        guard let view, let window = view.window else { return nil }
+        return onChart(view.convert(event.locationInWindow, from: nil), in: view, inItsWindow: event.window === window)
+    }
+
+    /// Where on the layer the pointer is now; nil when it is not on it, or another window is in
+    /// front of the layer's there.
+    private func pointerPlace() -> CGPoint? {
+        guard let view, let window = view.window else { return nil }
+        let front = NSWindow.windowNumber(at: NSEvent.mouseLocation, belowWindowWithWindowNumber: 0)
+        return onChart(view.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: view,
+                       inItsWindow: front == window.windowNumber)
+    }
+
+    private func onChart(_ point: CGPoint, in view: NSView, inItsWindow: Bool) -> CGPoint? {
+        let on = ChartMenu.isOnChart(inItsWindow: inItsWindow, verified: verified, point: (point.x, point.y),
+                                     size: (view.bounds.width, view.bounds.height))
+        return on ? point : nil
     }
 
     /// Whether `event` is a click that opens a context menu: the right button, or a control-click

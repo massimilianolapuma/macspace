@@ -44,11 +44,15 @@ struct SunburstPointerLayer: View {
                 // Says when a right-click is about to open the menu, and on what; when the menu
                 // has opened; when it has closed. SwiftUI says none of these.
                 ChartMenuProbe(pointer: pointer) { point in
-                    updateMenu(.contextClicked(on: menuTarget(target(at: point))))
+                    // While work the user asked for is under way the chart takes no click.
+                    guard !model.isWaiting else { return true }
+                    let element = menuTarget(target(at: point))
+                    updateMenu(.contextClicked(on: element), pointerAt: point)
+                    return ChartMenu.handsOn(contextClickOn: element)
                 } opened: { point in
-                    updateMenu(.menuOpened(on: menuTarget(target(at: point))))
-                } closed: {
-                    updateMenu(.menuClosed)
+                    updateMenu(.menuOpened(on: menuTarget(target(at: point))), pointerAt: point)
+                } closed: { point in
+                    updateMenu(.menuClosed, pointerAt: point)
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
@@ -122,23 +126,27 @@ struct SunburstPointerLayer: View {
 
     /// Hands `event` to the menu and returns the menu after it. While the menu is open the
     /// element it was opened on is lit as a hovered one (the hover layer draws it) and the hover
-    /// shows nothing of its own; when it is no longer open the hover shows again, what the
-    /// pointer is over if it is over the chart (#83).
+    /// shows nothing of its own. When the menu is gone, or a click came, the hover is shown anew
+    /// at `place`: where the event knows the pointer to be on the chart (a click's place, the
+    /// pointer's own when a menu closed). Nil, not on the chart or not known, shows nothing until
+    /// the next hover event: the hover's own last place may be from before the menu (#83).
     @discardableResult
-    private func updateMenu(_ event: ChartMenuTarget.Event) -> ChartMenu {
-        let before = menu
-        var next = before
-        next.apply(event)
-        guard next != before else { return next }
-        menu = next
-        guard next.held != before.held else { return next }
-        switch next.held {
-        case .center:
-            show(.center)
-        case let .node(node, _, _):
-            show(model.segments.first { $0.node == node }.map(Target.segment) ?? .none)
-        case .nothing:
-            if let pointer { show(target(at: pointer)) } else { endHover() }
+    private func updateMenu(_ event: ChartMenuTarget.Event, pointerAt place: CGPoint? = nil) -> ChartMenu {
+        var next = menu
+        let change = next.apply(event)
+        if next != menu { menu = next }
+        switch change {
+        case .none:
+            break
+        case .lightHeld:
+            switch next.held {
+            case .center: show(.center)
+            case let .node(node, _, _): show(model.segments.first { $0.node == node }.map(Target.segment) ?? .none)
+            case .nothing: break
+            }
+        case .followPointer:
+            if pointer != place { pointer = place }
+            if let place { show(target(at: place)) } else { endHover() }
         }
         return next
     }
