@@ -150,7 +150,7 @@ extension OpenUse {
             return onlyInside ? String(localized: "Contiene file aperti in \(list)") : String(localized: "Aperto in \(list)")
         }
         if !processNames.isEmpty {
-            let quoted = processNames.map { "«\($0)»" }
+            let quoted = processNames.map { String(localized: "«\($0)»") }
             let total = quoted.count + (unnamed ? 1 : 0)
             let items = total <= 3 ? quoted + (unnamed ? [String(localized: "un altro")] : [])
                 : Array(quoted.prefix(2)) + [String(localized: "altri \(total - 2)")]
