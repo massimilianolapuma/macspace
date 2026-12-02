@@ -154,7 +154,7 @@ struct SuggestionRowMenu: View {
 }
 
 /// A duplicate copy row: its copy alone. The Trash goes with its group, so the store keeps one
-/// copy of it; the last unticked copy cannot be ticked.
+/// copy of it; the last unticked copy of the user's own cannot be ticked, nor go alone.
 struct DuplicateRowMenu: View {
     let model: ScanModel
     let copy: DuplicateCopy
@@ -174,6 +174,6 @@ struct DuplicateRowMenu: View {
             .disabled(!model.canToggle(copy, in: group))
         Divider()
         Button("Sposta nel Cestino…") { model.requestTrash([copy.node], keeping: [group]) }
-            .disabled(model.trashUnavailableReason != nil)
+            .disabled(model.trashUnavailableReason != nil || !group.mayTrashAlone(copy))
     }
 }
