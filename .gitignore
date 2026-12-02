@@ -8,3 +8,5 @@ DerivedData/
 build/
 # The owner's private notes, never published
 docs/macspace-audit.md
+# Impeccable's per-machine session cache (local paths)
+.impeccable/hook.cache.json

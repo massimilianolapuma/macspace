@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "site/index.html"
+        ],
+        "createdAt": "2026-11-27T16:23:36.066Z",
+        "reason": "Only the one-line 44px h1 'MacSpace' uses line-height 1.1 (display heading); body text is 1.5"
+      }
+    ]
+  }
+}
