@@ -301,33 +301,41 @@ private struct DuplicateCopyRow: View {
                 .frame(width: WindowLayout.rowSlot)
                 .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot)
                 .accessibilityHidden(true)
-            Button { model.reveal(copy.node) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
+            // The role's label on a line of its own: the path keeps the row's whole width, and the
+            // label sits beside no button (a tooltip inside a button's label never shows: the
+            // button's own covers it). A click on either line shows the copy.
+            VStack(alignment: .leading, spacing: 0) {
+                Button { model.reveal(copy.node) } label: {
                     Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
+                        .font(.callout)
                         .lineLimit(1)
                         .truncationMode(.head)
                         .foregroundStyle(FusionPalette.primaryText(scheme))
-                    if let label = Self.roleLabel(role) {
-                        Text(verbatim: label)
-                            .foregroundStyle(FusionPalette.secondaryText(scheme))
-                            .fixedSize()
-                            .help(role == .foreign
-                                  ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
-                                  : Text(verbatim: copy.path))
-                    }
-                    Spacer(minLength: 0)
+                        .padding(.top, 4)
+                        .padding(.bottom, Self.roleLabel(role) == nil ? 4 : 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
                 }
-                .font(.callout)
-                .padding(.leading, WindowLayout.checkboxTextGap)
-                .padding(.trailing, WindowLayout.chromeBleed)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help(Text(verbatim: copy.path))
+                if let label = Self.roleLabel(role) {
+                    Text(verbatim: label)
+                        .font(.caption)
+                        .foregroundStyle(FusionPalette.secondaryText(scheme))
+                        .help(role == .foreign
+                              ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
+                              : Text(verbatim: copy.path))
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.reveal(copy.node) }
+                        .pointerStyle(.link)
+                }
             }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
-            .help(Text(verbatim: copy.path))
+            .padding(.leading, WindowLayout.checkboxTextGap)
         }
+        .padding(.trailing, WindowLayout.chromeBleed)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(FusionPalette.primaryText(scheme).opacity(hovering ? 0.07 : 0))

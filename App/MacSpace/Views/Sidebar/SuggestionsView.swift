@@ -94,6 +94,9 @@ struct SuggestionsView: View {
                 } else if model.unreadableFolders > 1 {
                     message("Nessun suggerimento nelle cartelle lette (\(Formatters.count(model.unreadableFolders)) non leggibili)",
                             emphasized: true)
+                } else if case let .found(search) = model.duplicates, search.recoverable > 0 {
+                    // Not "all in order" right above the duplicates' recoverable space.
+                    message("Nessun suggerimento", emphasized: true)
                 } else {
                     message("Nessun suggerimento: qui è tutto in ordine", emphasized: true)
                 }
