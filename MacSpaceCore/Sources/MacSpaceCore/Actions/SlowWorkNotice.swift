@@ -7,6 +7,7 @@ import Observation
 ///
 /// Work may overlap (`begin` and `end` are counted): the delay is the first one's, and the notice
 /// stays until the last one ends. Work that starts after that waits for a delay of its own.
+/// `isRunning` is the count alone: cancelling the notice never lets go of what waits for the work.
 @MainActor @Observable
 public final class SlowWorkNotice {
     /// How long work may run before the notice shows.
@@ -47,17 +48,16 @@ public final class SlowWorkNotice {
         }
     }
 
-    /// Work begun earlier ended. When it was the last, the notice goes. Nothing after `cancel`.
+    /// Work begun earlier ended. When it was the last, the notice goes.
     public func end() {
         guard running > 0 else { return }
         running -= 1
         if running == 0 { stop() }
     }
 
-    /// Whoever showed the notice went away (the sheet closed): it goes at once, and the `end` of
-    /// work still running then changes nothing.
+    /// Whoever showed the notice went away (the sheet closed): it goes at once, and the work running
+    /// now never shows it. That work still counts until it ends (`isRunning`).
     public func cancel() {
-        running = 0
         stop()
     }
 

@@ -111,16 +111,21 @@ final class SteppedDelays {
         notice.end()
     }
 
-    @Test func cancelHidesAtOnceAndWorkEndingLaterChangesNothing() async {
+    @Test func cancelHidesAtOnceAndTheWorkStillCounts() async {
         notice.begin()
         notice.begin()
         await delays.end(0)
         #expect(notice.isShown)
         notice.cancel()
         #expect(!notice.isShown)
-        #expect(!notice.isRunning)
-        // The work it was told of ends afterwards, as it does when its sheet has closed.
+        // Only the notice goes: the work is still running, and still holds what waits for it.
+        #expect(notice.isRunning)
+        // More of it joins, and it all ends afterwards, as it does when its sheet has closed.
+        notice.begin()
         notice.end()
+        #expect(!notice.isShown)
+        notice.end()
+        #expect(notice.isRunning)
         notice.end()
         #expect(!notice.isShown)
         #expect(!notice.isRunning)
@@ -131,7 +136,23 @@ final class SteppedDelays {
         notice.cancel()
         await delays.end(0)
         #expect(!notice.isShown)
+        #expect(notice.isRunning)
+        notice.end()
+        #expect(!notice.isShown)
         #expect(!notice.isRunning)
+    }
+
+    @Test func workAfterACancelledOneEndedIsNoticedAgain() async {
+        notice.begin()
+        notice.cancel()
+        notice.end()
+        notice.begin()
+        await settle()
+        #expect(delays.asked.count == 2)
+        await delays.end(1)
+        #expect(notice.isShown)
+        notice.end()
+        #expect(!notice.isShown)
     }
 }
 
