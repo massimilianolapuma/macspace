@@ -62,8 +62,12 @@ extension ScanModel {
 
     /// After a move to the Trash (#84): an open panel goes on without the files that went, `moved`
     /// in `store` and whatever was below them, as `PreviewRules.panelItems(shown:items:afterMoving:)`
-    /// says: the next file when the one it showed went, closed when none is left. The Finder's own
-    /// preview does the same when the file it shows is trashed: it never shows what is in the Trash.
+    /// says: it never shows a file now in the Trash and keeps the user's place (the next file when
+    /// the one it showed went, closed when none is left).
+    ///
+    /// The panel's state is read once, after the paths are looked up. Not covered: what that rule
+    /// does not match (a path spelled another way, a link to a moved file), and an "Anteprima"
+    /// still checking the disk when the move ends, which opens on what it found there.
     func dropFromPreview(_ moved: [NodeID], in store: ScanStore) async {
         guard previewShown != nil, !moved.isEmpty else { return }
         var paths: [String] = []

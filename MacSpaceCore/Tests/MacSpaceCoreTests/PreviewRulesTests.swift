@@ -132,8 +132,17 @@ import Testing
     #expect(PreviewRules.panelItems(shown: "/r/junk/a.jpg", items: ["/r/junk/a.jpg"], afterMoving: ["/r"]) == nil)
 }
 
-@Test func panelAfterAMoveShowsTheFirstLeftWhenTheShownItemWasNotAmongItsItems() throws {
-    let odd = try #require(PreviewRules.panelItems(shown: "/r/x.jpg", items: ["/r/a.jpg", "/r/b.jpg"],
-                                                   afterMoving: ["/r/a.jpg"]))
+@Test func panelAfterAMoveKeepsAShownFileThatDidNotGoEvenWhenNotAmongItsItems() throws {
+    // Decided by whether it went, not by whether the list names it: nothing moved, nothing changes.
+    let items = ["/r/a.jpg", "/r/b.jpg"]
+    let none = try #require(PreviewRules.panelItems(shown: "/r/x.jpg", items: items, afterMoving: []))
+    #expect(none.shown == "/r/x.jpg" && none.items == items)
+    let other = try #require(PreviewRules.panelItems(shown: "/r/x.jpg", items: items, afterMoving: ["/r/a.jpg"]))
+    #expect(other.shown == "/r/x.jpg" && other.items == ["/r/b.jpg"])
+}
+
+@Test func panelAfterAMoveShowsTheFirstLeftWhenTheShownFileWentAndWasNotAmongItsItems() throws {
+    let odd = try #require(PreviewRules.panelItems(shown: "/r/gone/x.jpg", items: ["/r/a.jpg", "/r/b.jpg"],
+                                                   afterMoving: ["/r/a.jpg", "/r/gone"]))
     #expect(odd.shown == "/r/b.jpg" && odd.items == ["/r/b.jpg"])
 }

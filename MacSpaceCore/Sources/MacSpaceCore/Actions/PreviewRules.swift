@@ -34,11 +34,14 @@ public enum PreviewRules {
     }
 
     /// What a panel open on `items`, showing `shown`, goes on with once the paths `moved` went to
-    /// the Trash (#84): the items neither at nor below a moved path, in their order, so it never
-    /// shows a file that is now in the Trash. It still shows `shown` when that stays; when it
-    /// went, the item that followed it, or with none after it the one before: where the Finder's
-    /// own preview goes when the file it shows is trashed. Nil when nothing is left: the panel
-    /// closes.
+    /// the Trash (#84). Two aims: never show a file that is now in the Trash, and keep the user's
+    /// place. So: the items neither at nor below a moved path, in their order; still showing
+    /// `shown` unless it went itself, and then the item that followed it, or with none after it
+    /// the one before. Nil when nothing is left: the panel closes.
+    ///
+    /// Paths are matched as spelled, folder by folder. Not matched, and so left in the panel: a
+    /// path spelled another way than the moved one (another letter case, a symlinked or firmlinked
+    /// folder above it), and a symbolic link whose target, not the link itself, was moved.
     public static func panelItems(shown: String, items: [String],
                                   afterMoving moved: [String]) -> (shown: String, items: [String])? {
         let gone = Set(moved.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
@@ -55,7 +58,8 @@ public enum PreviewRules {
         let stays = items.map { !went($0) }
         let left = zip(items, stays).filter(\.1).map(\.0)
         guard !left.isEmpty else { return nil }
-        if left.contains(shown) { return (shown, left) }
+        // By the rule, not by whether the list names it: a file that did not go stays on show.
+        if !went(shown) { return (shown, left) }
         let at = items.firstIndex(of: shown) ?? items.startIndex
         let next = items.indices[at...].first { stays[$0] } ?? items.indices[..<at].last { stays[$0] }
         return next.map { (items[$0], left) }
