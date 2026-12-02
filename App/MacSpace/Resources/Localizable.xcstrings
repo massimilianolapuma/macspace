@@ -2,37 +2,125 @@
   "sourceLanguage" : "it",
   "strings" : {
     "%@ cartelle lette in parte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ folders partly read"
+          }
+        }
+      }
     },
     "%@ cartelle non leggibili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ unreadable folders"
+          }
+        }
+      }
     },
     "%@ e %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ and %@"
+          }
+        }
+      }
     },
     "%@ file" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ files"
+          }
+        }
+      }
     },
     "%@ lette in parte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ partly read"
+          }
+        }
+      }
     },
     "%@ occupati: parte dello spazio è condivisa con copie APFS, la stima è per difetto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ used: some of the space is shared with APFS clones, so the estimate is conservative"
+          }
+        }
+      }
     },
     "%@ recuperabili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recoverable"
+          }
+        }
+      }
     },
     "%@: MacSpace non può rimuovere la copia locale. Nel Finder usa «Rimuovi download»." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@: MacSpace can’t remove the local copy. In the Finder, use “Remove Download”."
+          }
+        }
+      }
     },
     "%lld copie" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld copies"
+          }
+        }
+      }
     },
     "%lld di %lld" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld of %lld"
+          }
+        }
+      }
     },
     "%lld elementi spostati nel Cestino" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld item moved to the Trash"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld items moved to the Trash"
+                }
+              }
+            }
+          }
+        },
         "it" : {
           "variations" : {
             "plural" : {
@@ -54,10 +142,47 @@
       }
     },
     "%lld file non leggibili" : {
-
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unreadable file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld unreadable files"
+                }
+              }
+            }
+          }
+        }
+      }
     },
     "%lld selezionati" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld selected"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld selected"
+                }
+              }
+            }
+          }
+        },
         "it" : {
           "variations" : {
             "plural" : {
@@ -79,13 +204,45 @@
       }
     },
     "(accessibile ad altri)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(accessible to others)"
+          }
+        }
+      }
     },
     "(originale)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(original)"
+          }
+        }
+      }
     },
     "+%lld altri" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld more"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "+%lld more"
+                }
+              }
+            }
+          }
+        },
         "it" : {
           "variations" : {
             "plural" : {
@@ -107,322 +264,1075 @@
       }
     },
     "1 cartella letta in parte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 folder partly read"
+          }
+        }
+      }
     },
     "1 cartella non leggibile" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 unreadable folder"
+          }
+        }
+      }
     },
     "1 letta in parte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 partly read"
+          }
+        }
+      }
     },
     "1–2 anni fa" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1–2 years ago"
+          }
+        }
+      }
     },
     "Accessibili ad altri: restano tutte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accessible to others: all are kept"
+          }
+        }
+      }
     },
     "aggiornamento in corso" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "updating"
+          }
+        }
+      }
     },
     "Aggiornamento in corso…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updating…"
+          }
+        }
+      }
     },
     "Aggiornato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated"
+          }
+        }
+      }
     },
     "Alcune spuntate" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some checked"
+          }
+        }
+      }
     },
     "Almeno una tua copia resta" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "At least one of your copies is kept"
+          }
+        }
+      }
     },
     "altre %lld app" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld other apps"
+          }
+        }
+      }
     },
     "Aggiornato a %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@"
+          }
+        }
+      }
     },
     "Aggiornato a %@ · Aggiornamento in corso…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@ · Updating…"
+          }
+        }
+      }
     },
     "Aggiornato a %@ · Analisi completa in corso…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updated %@ · Full scan in progress…"
+          }
+        }
+      }
     },
     "Altre %lld voci" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld other items"
+          }
+        }
+      }
     },
     "Altri %@ elementi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ other items"
+          }
+        }
+      }
     },
     "altri %lld" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld others"
+          }
+        }
+      }
     },
     "Altri (misti)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Others (mixed)"
+          }
+        }
+      }
     },
     "Altro" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Other"
+          }
+        }
+      }
     },
     "Analisi completa" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Scan"
+          }
+        }
+      }
     },
     "Analisi delle app in corso: riprova tra poco" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still analyzing apps: try again shortly"
+          }
+        }
+      }
     },
     "Analisi delle app in corso…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Analyzing apps…"
+          }
+        }
+      }
     },
     "Analisi in corso: riprova al termine" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan in progress: try again when it finishes"
+          }
+        }
+      }
     },
     "Analisi in corso…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanning…"
+          }
+        }
+      }
     },
     "Analisi in corso… %@ file · %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scanning… %@ files · %@"
+          }
+        }
+      }
     },
     "Analisi interrotta · %@ file" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan stopped · %@ files"
+          }
+        }
+      }
     },
     "Analisi interrotta: i suggerimenti possono essere incompleti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan stopped: suggestions may be incomplete"
+          }
+        }
+      }
     },
     "Analizza" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan"
+          }
+        }
+      }
     },
     "Analizza per vedere i suggerimenti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan to see suggestions"
+          }
+        }
+      }
     },
     "Annulla" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancel"
+          }
+        }
+      }
     },
     "Anteprima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Look"
+          }
+        }
+      }
     },
     "Anteprima (solo nel cloud)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quick Look (cloud only)"
+          }
+        }
+      }
     },
     "Aperto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expanded"
+          }
+        }
+      }
     },
     "Aperto dai processi %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in the processes %@"
+          }
+        }
+      }
     },
     "Aperto dal processo %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in the process %@"
+          }
+        }
+      }
     },
     "Aperto in %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in %@"
+          }
+        }
+      }
     },
     "Aperto in un'altra app" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open in another app"
+          }
+        }
+      }
     },
     "App" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps"
+          }
+        }
+      }
     },
     "App in esecuzione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Running app"
+          }
+        }
+      }
     },
     "App: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App: %@"
+          }
+        }
+      }
     },
     "Apre la conferma prima di spostare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asks for confirmation before moving"
+          }
+        }
+      }
     },
     "Apri" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        }
+      }
     },
     "Apri Impostazioni di Sistema" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open System Settings"
+          }
+        }
+      }
     },
     "Archivi e installer" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archives and Installers"
+          }
+        }
+      }
     },
     "Avanzamento stimato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estimated progress"
+          }
+        }
+      }
     },
     "Avanzi di app disinstallate" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leftovers of Uninstalled Apps"
+          }
+        }
+      }
     },
     "Avanzo di un'app non più installata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leftover of an app that is no longer installed"
+          }
+        }
+      }
     },
     "Avvio" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Startup"
+          }
+        }
+      }
     },
     "Avvio automatico di un programma non trovato: controlla prima di rimuoverlo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Launch item for a program that was not found: check before removing it"
+          }
+        }
+      }
     },
     "Cache di %@, app non in esecuzione: si rigenera da sola" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache of %@, which is not running: it is rebuilt automatically"
+          }
+        }
+      }
     },
     "Cache di %@, che è in esecuzione: chiudila prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache of %@, which is running: quit it first"
+          }
+        }
+      }
     },
     "Cache di sistema: si rigenera, ma alcuni servizi la usano di continuo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System cache: it is rebuilt, but some services use it all the time"
+          }
+        }
+      }
     },
     "Cache di un'app in esecuzione: chiudila prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache of a running app: quit it first"
+          }
+        }
+      }
     },
     "Cache per sviluppatori (%@): si rigenera da sola" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer cache (%@): it is rebuilt automatically"
+          }
+        }
+      }
     },
     "Cache per sviluppatori: si rigenera da sola" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Developer cache: it is rebuilt automatically"
+          }
+        }
+      }
     },
     "Cache rigenerabili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rebuildable Caches"
+          }
+        }
+      }
     },
     "Cache: si rigenera da sola" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cache: it is rebuilt automatically"
+          }
+        }
+      }
     },
     "Calcolo…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Calculating…"
+          }
+        }
+      }
     },
     "Cambiato dopo l'analisi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed since the scan"
+          }
+        }
+      }
     },
     "Cambiato dopo la ricerca" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed since the search"
+          }
+        }
+      }
     },
     "Cartella essenziale del Mac o dell'utente" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essential folder of the Mac or of the user"
+          }
+        }
+      }
     },
     "Cartella interna della Libreria: controlla prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folder inside the Library: check first"
+          }
+        }
+      }
     },
     "Cartella superiore" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enclosing Folder"
+          }
+        }
+      }
     },
     "Cartelle intermedie" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folders in between"
+          }
+        }
+      }
     },
     "Cerca" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search"
+          }
+        }
+      }
     },
     "Cerca di nuovo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Again"
+          }
+        }
+      }
     },
     "Cerca duplicati…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Find Duplicates…"
+          }
+        }
+      }
     },
     "Chiuso" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Collapsed"
+          }
+        }
+      }
     },
     "Colori" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colors"
+          }
+        }
+      }
     },
     "Contati da MacSpace: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Counted by MacSpace: %@"
+          }
+        }
+      }
     },
     "Contenuto del pannello" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspector content"
+          }
+        }
+      }
     },
     "Contiene dati di sistema di Apple" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains Apple system data"
+          }
+        }
+      }
     },
     "Contiene dati di un'app in esecuzione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains data of a running app"
+          }
+        }
+      }
     },
     "Contiene elementi che MacSpace non ha potuto verificare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains items MacSpace could not check"
+          }
+        }
+      }
     },
     "Contiene elementi protetti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains protected items"
+          }
+        }
+      }
     },
     "Contiene file aperti dai processi %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains files open in the processes %@"
+          }
+        }
+      }
     },
     "Contiene file aperti dal processo %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains files open in the process %@"
+          }
+        }
+      }
     },
     "Contiene file aperti in %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains files open in %@"
+          }
+        }
+      }
     },
     "Contiene file aperti in un'altra app" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains files open in another app"
+          }
+        }
+      }
     },
     "Contiene un'app in esecuzione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains a running app"
+          }
+        }
+      }
     },
     "Contiene una libreria di Foto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contains a Photos library"
+          }
+        }
+      }
     },
     "Continua senza" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue Without"
+          }
+        }
+      }
     },
     "Controllo degli elementi…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking items…"
+          }
+        }
+      }
     },
     "Copia %lld percorsi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy %lld Paths"
+          }
+        }
+      }
     },
     "Copia percorso" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy Path"
+          }
+        }
+      }
     },
     "Copie locali di file nel cloud" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local Copies of Cloud Files"
+          }
+        }
+      }
     },
     "Cronologia" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "History"
+          }
+        }
+      }
     },
     "Da controllare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check First"
+          }
+        }
+      }
     },
     "Dati" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data"
+          }
+        }
+      }
     },
     "Dati delle app e cache" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App Data and Caches"
+          }
+        }
+      }
     },
     "Dati di %@, che è in esecuzione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data of %@, which is running"
+          }
+        }
+      }
     },
     "Dati di %@: rimuoverli azzera documenti o impostazioni" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data of %@: removing it erases documents or settings"
+          }
+        }
+      }
     },
     "Dati di app che non sono più su questo Mac." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data of apps that are no longer on this Mac."
+          }
+        }
+      }
     },
     "Dati di sistema di Apple: rimuoverli rompe le app" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple system data: removing it breaks apps"
+          }
+        }
+      }
     },
     "Dati di un'app in esecuzione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data of a running app"
+          }
+        }
+      }
     },
     "Dati di un'app installata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data of an installed app"
+          }
+        }
+      }
     },
     "Deseleziona" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deselect"
+          }
+        }
+      }
     },
     "Dettagli del volume" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume details"
+          }
+        }
+      }
     },
     "Dettagli del volume non disponibili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volume details not available"
+          }
+        }
+      }
     },
     "Dimensione delle istantanee non disponibile" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Snapshot size not available"
+          }
+        }
+      }
     },
     "Disco: %@ occupati" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk: %@ used"
+          }
+        }
+      }
     },
     "Disco: %@ occupati su %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk: %@ used of %@"
+          }
+        }
+      }
     },
     "Disco: %@ occupati su %@. MacSpace conta %@ nelle cartelle che può leggere; il resto è spazio del sistema, istantanee APFS o cartelle non leggibili." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk: %@ used of %@. MacSpace counts %@ in the folders it can read; the rest is system space, APFS snapshots or unreadable folders."
+          }
+        }
+      }
     },
     "Documenti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documents"
+          }
+        }
+      }
     },
     "Duplicati" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Duplicates"
+          }
+        }
+      }
     },
     "e altre %lld" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "and one more"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "and %lld more"
+                }
+              }
+            }
+          }
+        },
         "it" : {
           "variations" : {
             "plural" : {
@@ -444,376 +1354,1255 @@
       }
     },
     "Elementi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items"
+          }
+        }
+      }
     },
     "Elementi spostati nel Cestino in questa sessione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Items moved to the Trash in this session"
+          }
+        }
+      }
     },
     "Eliminabile (gestito da macOS): ~%@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purgeable (managed by macOS): ~%@"
+          }
+        }
+      }
     },
     "Eliminabili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deletable"
+          }
+        }
+      }
     },
     "Errore: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Error: %@"
+          }
+        }
+      }
     },
     "Evidenzia nel grafico" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Highlight in Chart"
+          }
+        }
+      }
     },
     "Fa già parte di una cartella selezionata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Already part of a selected folder"
+          }
+        }
+      }
     },
     "Fa parte di un pacchetto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part of a package"
+          }
+        }
+      }
     },
     "Fa parte di un pacchetto: si può spostare solo il pacchetto intero" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Part of a package: only the whole package can be moved"
+          }
+        }
+      }
     },
     "File d'installazione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer file"
+          }
+        }
+      }
     },
     "File d'installazione: %@ è già installata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer file: %@ is already installed"
+          }
+        }
+      }
     },
     "File di sistema protetto da macOS" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System file protected by macOS"
+          }
+        }
+      }
     },
     "Fine" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        }
+      }
     },
     "Foto e immagini" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos and Images"
+          }
+        }
+      }
     },
     "Gli elementi in grigio restano dove sono." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dimmed items stay where they are."
+          }
+        }
+      }
     },
     "Gli elementi più pesanti appariranno qui" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The largest items will appear here"
+          }
+        }
+      }
     },
     "Gli elementi scelti non ci sono più o ora sono protetti." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The chosen items no longer exist or are now protected."
+          }
+        }
+      }
     },
     "I file restano su iCloud Drive; verranno riscaricati quando li apri." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The files stay in iCloud Drive; they will be downloaded again when you open them."
+          }
+        }
+      }
     },
     "Il Finder mostra %@ occupati e %@ disponibili: lo spazio eliminabile conta come disponibile." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Finder shows %@ used and %@ available: purgeable space counts as available."
+          }
+        }
+      }
     },
     "Immagini disco e pacchetti che servivano per installare." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Disk images and packages that were used to install."
+          }
+        }
+      }
     },
     "Impossibile verificare i file aperti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unable to check open files"
+          }
+        }
+      }
     },
     "in altri %lld processi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in %lld other processes"
+          }
+        }
+      }
     },
     "In questa sessione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In This Session"
+          }
+        }
+      }
     },
     "in un altro processo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in another process"
+          }
+        }
+      }
     },
     "In uso" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In use"
+          }
+        }
+      }
     },
     "Interrompi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop"
+          }
+        }
+      }
     },
     "Istantanee locali: %lld" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local snapshots: %lld"
+          }
+        }
+      }
     },
     "Istantanee locali: nessuna" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local snapshots: none"
+          }
+        }
+      }
     },
     "Istantanee locali: non disponibili" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Local snapshots: not available"
+          }
+        }
+      }
     },
     "La ricerca legge il contenuto dei file: può richiedere alcuni minuti e scaldare il Mac. Continuare?" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The search reads the contents of files: it may take a few minutes and warm up your Mac. Continue?"
+          }
+        }
+      }
     },
     "La situazione è cambiata: controlla di nuovo l'elenco" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Things have changed: check the list again"
+          }
+        }
+      }
     },
     "La sua valutazione è cambiata: controllalo di nuovo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its assessment has changed: check it again"
+          }
+        }
+      }
     },
     "Le app le ricreano da sole quando servono." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apps rebuild them automatically when needed."
+          }
+        }
+      }
     },
     "Liberati %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Freed %@"
+          }
+        }
+      }
     },
     "Libero" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Free"
+          }
+        }
+      }
     },
     "Libreria di Foto: libera spazio da Foto › Impostazioni › «Ottimizza spazio»" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos library: free up space from Photos › Settings › “Optimize Mac Storage”"
+          }
+        }
+      }
     },
     "Memoria virtuale" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Virtual Memory"
+          }
+        }
+      }
     },
     "Mostra %@ nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %@ in Trash"
+          }
+        }
+      }
     },
     "Mostra %lld elementi nel Finder" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show %lld Items in Finder"
+          }
+        }
+      }
     },
     "Mostra meno" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show Less"
+          }
+        }
+      }
     },
     "Mostra nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Trash"
+          }
+        }
+      }
     },
     "Mostra nel Finder" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Finder"
+          }
+        }
+      }
     },
     "Mostra nel grafico" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show in Chart"
+          }
+        }
+      }
     },
     "Mostra o nasconde il pannello" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows or hides the inspector"
+          }
+        }
+      }
     },
     "Mostra tutti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All"
+          }
+        }
+      }
     },
     "Mostra tutti (%lld)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show All (%lld)"
+          }
+        }
+      }
     },
     "Mostrato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shown"
+          }
+        }
+      }
     },
     "Musica e audio" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Music and Audio"
+          }
+        }
+      }
     },
     "Nascosto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hidden"
+          }
+        }
+      }
     },
     "Nessun duplicato di almeno 1 MB" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No duplicates of 1 MB or more"
+          }
+        }
+      }
     },
     "Nessun elemento" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Items"
+          }
+        }
+      }
     },
     "Nessun elemento spostato nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No items moved to the Trash"
+          }
+        }
+      }
     },
     "Nessun suggerimento" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Suggestions"
+          }
+        }
+      }
     },
     "Nessun suggerimento nelle cartelle lette (%@ non leggibili)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No suggestions in the folders read (%@ unreadable)"
+          }
+        }
+      }
     },
     "Nessun suggerimento nelle cartelle lette (1 non leggibile)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No suggestions in the folders read (1 unreadable)"
+          }
+        }
+      }
     },
     "Nessun suggerimento: qui è tutto in ordine" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No suggestions: everything is in order here"
+          }
+        }
+      }
     },
     "Nessuna analisi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No Scan"
+          }
+        }
+      }
     },
     "Nessuna copia locale rimossa" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No local copies removed"
+          }
+        }
+      }
     },
     "Niente da spostare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing to Move"
+          }
+        }
+      }
     },
     "Non ancora caricato su iCloud" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not yet uploaded to iCloud"
+          }
+        }
+      }
     },
     "Non esiste più" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer exists"
+          }
+        }
+      }
     },
     "Non hai i permessi per spostarlo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You don’t have permission to move it"
+          }
+        }
+      }
     },
     "Non leggibile" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unreadable"
+          }
+        }
+      }
     },
     "non occupano spazio doppio" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "they don’t take up space twice"
+          }
+        }
+      }
     },
     "Non più nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer in the Trash"
+          }
+        }
+      }
     },
     "Non più presente" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No longer there"
+          }
+        }
+      }
     },
     "Non più selezionabile" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Can no longer be selected"
+          }
+        }
+      }
     },
     "Non riuscito: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed: %@"
+          }
+        }
+      }
     },
     "Non spostati" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not Moved"
+          }
+        }
+      }
     },
     "Non spuntate" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None checked"
+          }
+        }
+      }
     },
     "Non spuntato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unchecked"
+          }
+        }
+      }
     },
     "Non usato da oltre 2 anni (stima)" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not used for over 2 years (estimate)"
+          }
+        }
+      }
     },
     "Non è su iCloud Drive" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not in iCloud Drive"
+          }
+        }
+      }
     },
     "Normale" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Normal"
+          }
+        }
+      }
     },
     "Occupato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Used"
+          }
+        }
+      }
     },
     "OK" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "OK"
+          }
+        }
+      }
     },
     "Oltre 2 anni" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Over 2 years"
+          }
+        }
+      }
     },
     "Ora è protetto. %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now protected. %@"
+          }
+        }
+      }
     },
     "Pannello" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inspector"
+          }
+        }
+      }
     },
     "Per lo più: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostly: %@"
+          }
+        }
+      }
     },
     "Per tipo di file" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By File Type"
+          }
+        }
+      }
     },
     "Per ultimo uso" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "By Last Use"
+          }
+        }
+      }
     },
     "Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To see all the space, MacSpace needs to read system folders and the Library too. You can also scan without it: unreadable folders will be marked."
+          }
+        }
+      }
     },
     "Percorso insolito: per sicurezza non si può spostare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unusual path: for safety it can’t be moved"
+          }
+        }
+      }
     },
     "Più pesanti in %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Largest in %@"
+          }
+        }
+      }
     },
     "Potrai ripristinarli dal Cestino del Finder." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can put them back from the Trash in the Finder."
+          }
+        }
+      }
     },
     "Potrai ripristinarlo dal Cestino del Finder." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You can put it back from the Trash in the Finder."
+          }
+        }
+      }
     },
     "Privacy e sicurezza › Accesso completo al disco › MacSpace" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy & Security › Full Disk Access › MacSpace"
+          }
+        }
+      }
     },
     "Protetto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protected"
+          }
+        }
+      }
     },
     "Raggiera" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sunburst"
+          }
+        }
+      }
     },
     "Restano nel cloud: si libera solo lo spazio su questo Mac." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "They stay in the cloud: only the space on this Mac is freed."
+          }
+        }
+      }
     },
     "Ricerca dei duplicati… %@ di %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finding duplicates… %@ of %@"
+          }
+        }
+      }
     },
     "Ricerca interrotta: i risultati possono essere incompleti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search stopped: results may be incomplete"
+          }
+        }
+      }
     },
     "Rifiutato per sicurezza" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refused for safety"
+          }
+        }
+      }
     },
     "Rimuove solo la copia su questo Mac" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removes only the copy on this Mac"
+          }
+        }
+      }
     },
     "Rimuovi copia locale" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Local Copy"
+          }
+        }
+      }
     },
     "Rimuovi copia locale…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Local Copy…"
+          }
+        }
+      }
     },
     "Rimuovi solo la copia locale" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Local Copy Only"
+          }
+        }
+      }
     },
     "Rimuovi solo la copia locale…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Local Copy Only…"
+          }
+        }
+      }
     },
     "Ripristina la preselezione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Restore the Preselection"
+          }
+        }
+      }
     },
     "Ripristino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recovery"
+          }
+        }
+      }
     },
     "Scegli cartella…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose Folder…"
+          }
+        }
+      }
     },
     "Scegli cosa analizzare e premi Analizza" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose what to scan and click Scan"
+          }
+        }
+      }
     },
     "Sconosciuto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unknown"
+          }
+        }
+      }
     },
     "Seleziona" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select"
+          }
+        }
+      }
     },
     "Sembra un avanzo, ma %@ dello stesso sviluppatore è installata: controlla prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looks like a leftover, but %@ from the same developer is installed: check first"
+          }
+        }
+      }
     },
     "Sembra un avanzo, ma un'app dello stesso sviluppatore è installata: controlla prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looks like a leftover, but an app from the same developer is installed: check first"
+          }
+        }
+      }
     },
     "Sembra un avanzo, ma è stato usato di recente: forse appartiene a un'app non trovata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looks like a leftover, but it was used recently: it may belong to an app that was not found"
+          }
+        }
+      }
     },
     "Serve l'accesso completo al disco" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access Is Needed"
+          }
+        }
+      }
     },
     "Sicurezza: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safety: %@"
+          }
+        }
+      }
     },
     "Sicuro da eliminare" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Safe to Delete"
+          }
+        }
+      }
     },
     "Sincronizzato con %@: verrà eliminato anche da %@ e dagli altri dispositivi." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced with %@: it will also be deleted from %@ and from your other devices."
+          }
+        }
+      }
     },
     "Sincronizzato nel cloud: verrà eliminato anche dagli altri dispositivi." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synced with the cloud: it will also be deleted from your other devices."
+          }
+        }
+      }
     },
     "Sistema" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "System"
+          }
+        }
+      }
     },
     "Solo nel cloud: non occupa spazio su questo Mac" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cloud only: it takes up no space on this Mac"
+          }
+        }
+      }
     },
     "Spazio recuperabile svuotando il Cestino:" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space to recover by emptying the Trash:"
+          }
+        }
+      }
     },
     "Spazio recuperabile svuotando il Cestino: almeno %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space to recover by emptying the Trash: at least %@"
+          }
+        }
+      }
     },
     "Spazio recuperabile svuotando il Cestino: circa %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Space to recover by emptying the Trash: about %@"
+          }
+        }
+      }
     },
     "Sposta nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash"
+          }
+        }
+      }
     },
     "Sposta nel Cestino…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move to Trash…"
+          }
+        }
+      }
     },
     "Spostamento nel Cestino…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moving to the Trash…"
+          }
+        }
+      }
     },
     "Spostamento non verificato: controlla il Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move not verified: check the Trash"
+          }
+        }
+      }
     },
     "Spostamento non verificato: controlla «%@» nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Move not verified: check “%@” in the Trash"
+          }
+        }
+      }
     },
     "Spostare %lld elementi nel Cestino?" : {
       "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld item to the Trash?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Move %lld items to the Trash?"
+                }
+              }
+            }
+          }
+        },
         "it" : {
           "variations" : {
             "plural" : {
@@ -835,133 +2624,434 @@
       }
     },
     "Spostati nel Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moved to the Trash"
+          }
+        }
+      }
     },
     "Spunta" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check"
+          }
+        }
+      }
     },
     "Spunta tutte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check All"
+          }
+        }
+      }
     },
     "Spuntate" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All checked"
+          }
+        }
+      }
     },
     "Spuntato" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checked"
+          }
+        }
+      }
     },
     "Stato di caricamento sconosciuto" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upload status unknown"
+          }
+        }
+      }
     },
     "Suggerimenti" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suggestions"
+          }
+        }
+      }
     },
     "Sviluppo" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Development"
+          }
+        }
+      }
     },
     "Tipo: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kind: %@"
+          }
+        }
+      }
     },
     "Togli l'evidenziazione" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove Highlight"
+          }
+        }
+      }
     },
     "Togli la spunta" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncheck"
+          }
+        }
+      }
     },
     "Togli tutte le spunte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uncheck All"
+          }
+        }
+      }
     },
     "Toglie la copia da questo Mac; il file resta nel cloud" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Removes the copy from this Mac; the file stays in the cloud"
+          }
+        }
+      }
     },
     "Torna a %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to %@"
+          }
+        }
+      }
     },
     "Torna su" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go Up"
+          }
+        }
+      }
     },
     "Totale: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Total: %@"
+          }
+        }
+      }
     },
     "Treemap" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Treemap"
+          }
+        }
+      }
     },
     "Troppo grande da verificare ora: riprova, o esegui un'Analisi completa" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too large to check now: try again, or run a Full Scan"
+          }
+        }
+      }
     },
     "Trova file identici di almeno 1 MB. Legge il contenuto dei file." : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finds identical files of 1 MB or more. Reads the contents of files."
+          }
+        }
+      }
     },
     "Tutte le voci" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "All items"
+          }
+        }
+      }
     },
     "Ultima copia rimasta" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last remaining copy"
+          }
+        }
+      }
     },
     "Ultimi 6 mesi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last 6 months"
+          }
+        }
+      }
     },
     "Ultimo anno" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last year"
+          }
+        }
+      }
     },
     "Ultimo mese" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last month"
+          }
+        }
+      }
     },
     "Ultimo uso (stimato): %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used (estimated): %@"
+          }
+        }
+      }
     },
     "Ultimo uso: %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last used: %@"
+          }
+        }
+      }
     },
     "un altro" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "one other"
+          }
+        }
+      }
     },
     "Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another user could change, replace or remove it: it does not count as the copy that is kept"
+          }
+        }
+      }
     },
     "Un'altra voce" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "1 other item"
+          }
+        }
+      }
     },
     "Uso più recente (stimato): %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Most recent use (estimated): %@"
+          }
+        }
+      }
     },
     "Vai" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go"
+          }
+        }
+      }
     },
     "Verifica dei contenuti e spostamento…" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking contents and moving…"
+          }
+        }
+      }
     },
     "Versioni non salvate dei documenti: controlla prima" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsaved versions of documents: check first"
+          }
+        }
+      }
     },
     "Video" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        }
+      }
     },
     "Vista" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View"
+          }
+        }
+      }
     },
     "almeno %@ da recuperare svuotando il Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "at least %@ to recover by emptying the Trash"
+          }
+        }
+      }
     },
     "circa %@ da recuperare svuotando il Cestino" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "about %@ to recover by emptying the Trash"
+          }
+        }
+      }
     },
     "circa %lld%%" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "about %lld%%"
+          }
+        }
+      }
     },
     "recuperabili circa %@" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "about %@ recoverable"
+          }
+        }
+      }
     },
     "Volumi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volumes"
+          }
+        }
+      }
     },
     "È cambiato dopo l'analisi" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It changed since the scan"
+          }
+        }
+      }
     },
     "È il Cestino: svuotalo dal Finder" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the Trash: empty it from the Finder"
+          }
+        }
+      }
     },
     "È la cartella analizzata" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the scanned folder"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
