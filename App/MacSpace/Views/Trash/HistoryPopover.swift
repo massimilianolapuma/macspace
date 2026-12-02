@@ -49,7 +49,7 @@ private struct HistoryRow: View {
     let inTrash: Bool
     @Environment(\.colorScheme) private var scheme
 
-    private static let time = Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "it_IT"))
+    private static let time = Date.FormatStyle(date: .omitted, time: .shortened).locale(Formatters.locale)
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
