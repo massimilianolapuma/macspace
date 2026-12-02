@@ -1,10 +1,12 @@
 import Testing
 @testable import MacSpaceCore
 
-/// A chart's context menu while it is open (#83): opening it ends the hover, and the hover's
-/// highlight with it, so the chart keeps the menu's target lit until the menu closes.
+/// A chart's context menu while it is open (#83): the element it was opened on stays lit until it
+/// closes, whatever the pointer does meanwhile, and a right-click on another element moves both
+/// the menu and the light there.
 
-private let file = ChartMenuTarget.node(4, hasChildren: false, preview: .available)
+private let a = ChartMenuTarget.node(4, hasChildren: false, preview: .available)
+private let b = ChartMenuTarget.node(9, hasChildren: true, preview: .hidden)
 
 private func menu(_ events: ChartMenuTarget.Event...) -> ChartMenu {
     var menu = ChartMenu()
@@ -12,98 +14,167 @@ private func menu(_ events: ChartMenuTarget.Event...) -> ChartMenu {
     return menu
 }
 
+// MARK: Closed
+
 @Test func chartMenuFollowsTheTargetRules() {
     // Closed, it is its target and nothing else (`ChartMenuTarget`).
-    let hovered = menu(.hovered(file), .hoverEnded)
-    #expect(hovered.target == file)
+    let hovered = menu(.hovered(a), .hoverEnded)
+    #expect(hovered.target == a)
     #expect(!hovered.isOpen)
     #expect(hovered.held == .nothing)
-    #expect(menu(.hovered(file), .chartChanged(shown: [7])).target == .nothing)
-    #expect(menu(.hovered(file), .menuActed).target == .nothing)
-}
-
-@Test func chartMenuHoldsItsTargetWhileOpen() {
-    // The hover ends as the menu opens: the element it acts on stays lit.
-    var open = menu(.hovered(file), .hoverEnded, .menuOpened)
-    #expect(open.isOpen)
-    #expect(open.held == file)
-    // Closed without a choice: nothing is lit, and the target is still what is under the pointer.
-    open.apply(.menuClosed)
-    #expect(!open.isOpen)
-    #expect(open.held == .nothing)
-    #expect(open.target == file)
-    // A second right-click without moving the pointer opens it on the same element.
-    open.apply(.menuOpened)
-    #expect(open.held == file)
-}
-
-@Test func chartMenuHoldsItsTargetWhicheverComesFirst() {
-    // The menu says it opened before the hover says it ended.
-    let open = menu(.hovered(file), .menuOpened, .hoverEnded)
-    #expect(open.isOpen)
-    #expect(open.held == file)
-}
-
-@Test func chartMenuHoldsTheCenter() {
-    #expect(menu(.hovered(.center), .hoverEnded, .menuOpened).held == .center)
-}
-
-@Test func chartMenuWithNoTargetNeverOpens() {
-    // A merged element or empty space has no menu: whatever opened is not the chart's.
-    let none = menu(.hovered(.nothing), .hoverEnded, .menuOpened)
-    #expect(!none.isOpen)
-    #expect(none.held == .nothing)
-}
-
-@Test func chartMenuLetsGoAfterAnAction() {
-    let acted = menu(.hovered(file), .hoverEnded, .menuOpened, .menuActed)
-    #expect(!acted.isOpen)
-    #expect(acted.held == .nothing)
-    #expect(acted.target == .nothing)
-    // The menu's own end changes nothing more.
-    #expect(menu(.hovered(file), .hoverEnded, .menuOpened, .menuActed, .menuClosed) == acted)
-}
-
-@Test func chartMenuLetsGoWhenItsElementLeavesTheChart() {
-    let gone = menu(.hovered(file), .hoverEnded, .menuOpened, .chartChanged(shown: [7, 9]))
-    #expect(!gone.isOpen)
-    #expect(gone.held == .nothing)
-    // A refresh that keeps the element keeps it lit.
-    #expect(menu(.hovered(file), .hoverEnded, .menuOpened, .chartChanged(shown: [4, 7])).held == file)
-}
-
-@Test func chartMenuLetsGoWhenThePointerIsBack() {
-    // The pointer moves over the chart again: the hover shows what it is over from here on.
-    let other = ChartMenuTarget.node(9, hasChildren: true, preview: .hidden)
-    let back = menu(.hovered(file), .hoverEnded, .menuOpened, .hovered(other))
-    #expect(!back.isOpen)
-    #expect(back.held == .nothing)
-    #expect(back.target == other)
+    #expect(hovered.showsHover)
+    #expect(menu(.hovered(a), .chartChanged(shown: [7])).target == .nothing)
+    #expect(menu(.hovered(a), .menuActed).target == .nothing)
 }
 
 @Test func aMenuThatClosesWithoutHavingOpenedHereChangesNothing() {
-    // Another menu of the window (the menu bar's, a list row's).
-    let closed = menu(.hovered(file), .hoverEnded, .menuClosed)
-    #expect(closed == menu(.hovered(file), .hoverEnded))
+    // Another menu of the window (the menu bar's, a list row's), or a click somewhere.
+    #expect(menu(.hovered(a), .hoverEnded, .menuClosed) == menu(.hovered(a), .hoverEnded))
 }
 
-@Test func aMenuIsTheChartsOwnWhenAContextClickOpensItOverTheChart() {
-    let here = (x: 300.0, y: 200.0)
-    // The pointer is over the chart.
-    #expect(ChartMenu.isOwn(contextClick: true, hovering: true, pointer: here, lastSeen: here))
-    // The hover has already ended (the menu ended it, or one closed a moment ago): the pointer
-    // is still where the chart last saw it.
-    #expect(ChartMenu.isOwn(contextClick: true, hovering: false, pointer: here, lastSeen: here))
-    #expect(ChartMenu.isOwn(contextClick: true, hovering: false, pointer: (x: 300.4, y: 199.7), lastSeen: here))
+// MARK: Open
+
+@Test func chartMenuHoldsTheElementItWasOpenedOn() {
+    var open = menu(.hovered(a), .contextClicked(on: a), .menuOpened(on: a))
+    #expect(open.isOpen)
+    #expect(open.held == a)
+    #expect(open.target == a)
+    // The hover ending (the pointer went onto the menu) changes nothing.
+    open.apply(.hoverEnded)
+    #expect(open.held == a)
+    // Closed without a choice: nothing is held, and the target is still what is under the pointer.
+    open.apply(.menuClosed)
+    #expect(!open.isOpen)
+    #expect(open.held == .nothing)
+    #expect(open.target == a)
+}
+
+@Test func chartMenuHoldsTheCenter() {
+    #expect(menu(.hovered(.center), .menuOpened(on: .center)).held == .center)
+}
+
+@Test func chartMenuOpenedOnNoElementHoldsNothing() {
+    // A merged element or empty space has no menu: nothing to hold, nothing to act on.
+    let none = menu(.hovered(a), .menuOpened(on: .nothing))
+    #expect(!none.isOpen)
+    #expect(none.held == .nothing)
+    #expect(none.target == .nothing)
+}
+
+@Test func theClickSaysWhatTheMenuIsOn() {
+    // The hover last said `a`, and no hover event came since; the click itself is on `b`.
+    let open = menu(.hovered(a), .hoverEnded, .contextClicked(on: b), .menuOpened(on: b))
+    #expect(open.target == b)
+    #expect(open.held == b)
+    // Already before the menu is built: the click reaches the chart first.
+    #expect(menu(.hovered(a), .hoverEnded, .contextClicked(on: b)).target == b)
+}
+
+@Test func hoverWhileTheMenuIsOpenMovesNeitherTheLightNorTheTarget() {
+    // The pointer passes over `b` on its way: the menu is still `a`'s.
+    var open = menu(.hovered(a), .menuOpened(on: a), .hovered(b))
+    #expect(open.isOpen)
+    #expect(open.held == a)
+    #expect(open.target == a)
+    // And nothing of the hover shows meanwhile: no light of its own, no card.
+    #expect(!open.showsHover)
+    // Once the menu is closed the hover is back, on what the pointer is over now.
+    open.apply(.menuClosed)
+    #expect(open.showsHover)
+    #expect(open.held == .nothing)
+    #expect(open.target == b)
+}
+
+@Test func chartMenuReopenedOnAnotherElementMovesThere() {
+    // Menu open on `a`, right-click on `b`: the first menu closes, the click reaches the chart,
+    // the second menu opens. No hover event told the chart the pointer went to `b`.
+    var reopened = menu(.hovered(a), .menuOpened(on: a), .hoverEnded)
+    reopened.apply(.menuClosed)
+    reopened.apply(.contextClicked(on: b))
+    #expect(reopened.target == b)
+    #expect(reopened.held == .nothing)
+    reopened.apply(.menuOpened(on: b))
+    #expect(reopened.held == b)
+    #expect(reopened.target == b)
+}
+
+@Test func chartMenuReopenedBeforeTheFirstOneSaysItClosed() {
+    // The same, when the first menu's end is only told after the second one opened, or never:
+    // the click alone ends the first menu's hold.
+    var reopened = menu(.hovered(a), .menuOpened(on: a))
+    reopened.apply(.contextClicked(on: b))
+    #expect(reopened.target == b)
+    #expect(reopened.held == .nothing)
+    reopened.apply(.menuOpened(on: b))
+    #expect(reopened.held == b)
+    // Or with nothing but the second opening.
+    let onlyOpened = menu(.hovered(a), .menuOpened(on: a), .menuOpened(on: b))
+    #expect(onlyOpened.held == b)
+    #expect(onlyOpened.target == b)
+}
+
+@Test func aClickOnNoElementEndsTheHold() {
+    // A right-click on empty space while the menu is open: the menu is gone, nothing opens.
+    let clicked = menu(.hovered(a), .menuOpened(on: a), .contextClicked(on: .nothing))
+    #expect(!clicked.isOpen)
+    #expect(clicked.held == .nothing)
+    #expect(clicked.target == .nothing)
+}
+
+@Test func chartMenuLetsGoAfterAnAction() {
+    let acted = menu(.hovered(a), .menuOpened(on: a), .menuActed)
+    #expect(!acted.isOpen)
+    #expect(acted.held == .nothing)
+    // The pointer is where the menu item was: no target until it moves.
+    #expect(acted.target == .nothing)
+    // The menu's own end, before or after the action, changes nothing more.
+    #expect(menu(.hovered(a), .menuOpened(on: a), .menuActed, .menuClosed) == acted)
+    #expect(menu(.hovered(a), .menuOpened(on: a), .menuClosed, .menuActed) == acted)
+}
+
+@Test func chartMenuLetsGoWhenItsElementLeavesTheChart() {
+    let gone = menu(.hovered(a), .menuOpened(on: a), .chartChanged(shown: [7, 9]))
+    #expect(!gone.isOpen)
+    #expect(gone.held == .nothing)
+    #expect(gone.target == .nothing)
+    // A refresh that keeps the element keeps it held.
+    #expect(menu(.hovered(a), .menuOpened(on: a), .chartChanged(shown: [4, 7])).held == a)
+    // What the pointer passed over meanwhile may go without the menu's element going.
+    let passed = menu(.hovered(a), .menuOpened(on: a), .hovered(b), .chartChanged(shown: [4]))
+    #expect(passed.held == a)
+    #expect(passed.target == a)
+}
+
+// MARK: Whose menu
+
+private let chart = (width: 600.0, height: 400.0)
+
+@Test func aMenuIsTheChartsOwnWhenAContextClickOnTheChartOpensIt() {
+    #expect(ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 300, y: 200), size: chart))
+    // Its edges are part of it.
+    #expect(ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 0, y: 0), size: chart))
+    #expect(ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 600, y: 400), size: chart))
 }
 
 @Test func aMenuIsNotTheChartsOwnOtherwise() {
-    let here = (x: 300.0, y: 200.0)
+    let inside = (x: 300.0, y: 200.0)
     // Opened by something else than a right or control click (the keyboard, a pop-up button).
-    #expect(!ChartMenu.isOwn(contextClick: false, hovering: true, pointer: here, lastSeen: here))
-    // The pointer left the chart and right-clicked elsewhere (a list row).
-    #expect(!ChartMenu.isOwn(contextClick: true, hovering: false, pointer: (x: 900, y: 200), lastSeen: here))
-    #expect(!ChartMenu.isOwn(contextClick: true, hovering: false, pointer: (x: 300, y: 203), lastSeen: here))
-    // The pointer was never over the chart.
-    #expect(!ChartMenu.isOwn(contextClick: true, hovering: false, pointer: here, lastSeen: nil))
+    #expect(!ChartMenu.isOwn(contextClick: false, sameWindow: true, verified: true, point: inside, size: chart))
+    // A click in another window, at a place that would be on this chart.
+    #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: false, verified: true, point: inside, size: chart))
+    // A click beside the chart: a list row, the toolbar.
+    #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 700, y: 200), size: chart))
+    #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 300, y: -1), size: chart))
+    #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 300, y: 400.5), size: chart))
+    // The chart cannot tell yet where a click falls on it: it claims nothing.
+    #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: false, point: inside, size: chart))
+}
+
+@Test func aClicksPlaceIsTrustedOnceItAgreesWithThePointers() {
+    // The same pointer, as the hover gives it and as worked out for a click: the same place.
+    #expect(ChartMenu.geometryAgrees((x: 120, y: 80), (x: 120, y: 80)))
+    #expect(ChartMenu.geometryAgrees((x: 120, y: 80), (x: 120.6, y: 79.2)))
+    // Off by more than the pointer moves between the two readings at rest: not the same place.
+    #expect(!ChartMenu.geometryAgrees((x: 120, y: 80), (x: 123, y: 80)))
+    #expect(!ChartMenu.geometryAgrees((x: 120, y: 80), (x: 120, y: 320)))
 }
