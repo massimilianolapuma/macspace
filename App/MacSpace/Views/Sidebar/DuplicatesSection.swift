@@ -301,41 +301,39 @@ private struct DuplicateCopyRow: View {
                 .frame(width: WindowLayout.rowSlot)
                 .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot)
                 .accessibilityHidden(true)
-            Button { model.reveal(copy.node) } label: {
-                Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.head)
-                    .foregroundStyle(FusionPalette.primaryText(scheme))
-                    .padding(.leading, WindowLayout.checkboxTextGap)
-                    .padding(.vertical, 4)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .pointerStyle(.link)
-            .help(Text(verbatim: copy.path))
-            // The path takes the room it needs first; the role's label never shrinks.
-            .layoutPriority(1)
-            // Beside the path's button, not in it: a tooltip inside a button's label never shows
-            // (the button's own covers it). A click here, or after it, shows the copy too.
-            HStack(alignment: .firstTextBaseline, spacing: 0) {
+            // The role's label on a line of its own: the path keeps the row's whole width, and the
+            // label sits beside no button (a tooltip inside a button's label never shows: the
+            // button's own covers it). A click on either line shows the copy.
+            VStack(alignment: .leading, spacing: 0) {
+                Button { model.reveal(copy.node) } label: {
+                    Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
+                        .font(.callout)
+                        .lineLimit(1)
+                        .truncationMode(.head)
+                        .foregroundStyle(FusionPalette.primaryText(scheme))
+                        .padding(.top, 4)
+                        .padding(.bottom, Self.roleLabel(role) == nil ? 4 : 0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .pointerStyle(.link)
+                .help(Text(verbatim: copy.path))
                 if let label = Self.roleLabel(role) {
                     Text(verbatim: label)
-                        .font(.callout)
+                        .font(.caption)
                         .foregroundStyle(FusionPalette.secondaryText(scheme))
-                        .fixedSize()
-                        .padding(.leading, 6)
                         .help(role == .foreign
                               ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
                               : Text(verbatim: copy.path))
+                        .padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.reveal(copy.node) }
+                        .pointerStyle(.link)
                 }
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .onTapGesture { model.reveal(copy.node) }
-            .pointerStyle(.link)
+            .padding(.leading, WindowLayout.checkboxTextGap)
         }
         .padding(.trailing, WindowLayout.chromeBleed)
         .background(
