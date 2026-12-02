@@ -33,6 +33,34 @@ public enum PreviewRules {
         return items.first.map { ($0, items) }
     }
 
+    /// What a panel open on `items`, showing `shown`, goes on with once the paths `moved` went to
+    /// the Trash (#84): the items neither at nor below a moved path, in their order, so it never
+    /// shows a file that is now in the Trash. It still shows `shown` when that stays; when it
+    /// went, the item that followed it, or with none after it the one before: where the Finder's
+    /// own preview goes when the file it shows is trashed. Nil when nothing is left: the panel
+    /// closes.
+    public static func panelItems(shown: String, items: [String],
+                                  afterMoving moved: [String]) -> (shown: String, items: [String])? {
+        let gone = Set(moved.map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 })
+        // Each folder above `path` is looked up, so a neighbour whose name starts alike stays.
+        func went(_ path: String) -> Bool {
+            var current = Substring(path)
+            while !gone.contains(String(current)) {
+                guard let slash = current.lastIndex(of: "/") else { return false }
+                guard slash != current.startIndex else { return current.count > 1 && gone.contains("/") }
+                current = current[..<slash]
+            }
+            return true
+        }
+        let stays = items.map { !went($0) }
+        let left = zip(items, stays).filter(\.1).map(\.0)
+        guard !left.isEmpty else { return nil }
+        if left.contains(shown) { return (shown, left) }
+        let at = items.firstIndex(of: shown) ?? items.startIndex
+        let next = items.indices[at...].first { stays[$0] } ?? items.indices[..<at].last { stays[$0] }
+        return next.map { (items[$0], left) }
+    }
+
     /// Whether `path` is, right now, a regular file whose contents are on this Mac (following
     /// symlinks): checked when the panel opens, since the scan's flags can be stale (a file evicted
     /// to the cloud since, a link to a folder). `stat` reads metadata only, so it never downloads.
