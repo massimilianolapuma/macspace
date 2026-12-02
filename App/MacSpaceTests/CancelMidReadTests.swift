@@ -102,8 +102,12 @@ struct CancelMidReadTests {
         #expect(!model.isScanning)
         #expect(model.update == nil)
         #expect(model.updateProgress == nil)
+        // The root's read named A and B before A's read began; A's read, let go by the cancel,
+        // listed nothing.
         let store = try #require(model.store)
-        #expect(await store.node(atPath: root) != nil)
+        #expect(await store.node(atPath: root + "/A") != nil)
+        #expect(await store.node(atPath: root + "/B") != nil)
+        #expect(await store.node(atPath: root + "/A/old.bin") == nil)
         #expect(SnapshotFiles.inodes(in: snapshots).isEmpty)
         // The fixtures go with the folder: it lives until here.
         withExtendedLifetime(folder) {}

@@ -100,9 +100,11 @@ func scanFixture(_ fx: Fixture) async throws -> (ScanStore, ScanSummary) {
     #expect(await store.unverifiedDirectories == [FileTree.root])
 }
 
-/// Set once by a reader, read by the test.
+/// Set by a reader, read by the test.
 private final class ReadReached: Sendable {
     let value = Mutex(false)
+    /// The hold ended at its deadline, not on the cancel.
+    let timedOut = Mutex(false)
 }
 
 /// Cancelled while its last folder is read, with nothing left to start (#92): the read is cut
@@ -119,6 +121,7 @@ private final class ReadReached: Sendable {
             // Held until the scan is cancelled (bounded, so a failing test cannot hang the run).
             let deadline = Date.now + 10
             while !Task.isCancelled, Date.now < deadline { usleep(1_000) }
+            if !Task.isCancelled { reached.timedOut.withLock { $0 = true } }
         }
         return try DirectoryReader.read(path: path)
     }
@@ -130,6 +133,7 @@ private final class ReadReached: Sendable {
     scan.cancel()
     let summary = await scan.value
 
+    #expect(!reached.timedOut.withLock { $0 })
     #expect(summary.wasCancelled)
     let a = try #require(await store.node(atPath: leaf))
     #expect(await store.unverifiedDirectories.contains(a))

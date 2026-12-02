@@ -27,6 +27,7 @@ public struct ScanSummary: Sendable {
     public var partlyRead: Int
     public var totalSize: UInt64
     public var duration: Duration
+    /// The scan's task was cancelled before its reads drained: the tree may be incomplete (#92).
     public var wasCancelled: Bool
 }
 
