@@ -69,7 +69,36 @@ public struct ChartMenu: Sendable, Equatable {
     /// menu is open.
     public var showsHover: Bool { !isOpen }
 
-    public mutating func apply(_ event: ChartMenuTarget.Event) {
+    /// What an event asks of the chart's hover (its light and its card).
+    public enum HoverChange: Sendable, Equatable {
+        case none
+        /// Light `held`, the element the menu has just opened on.
+        case lightHeld
+        /// Show the hover anew where the pointer really is, or nothing when that is not known or
+        /// not on the chart. Never where the hover last said: no hover event reaches the chart
+        /// while a menu is open, so its last reading may be from before the menu.
+        case followPointer
+    }
+
+    /// Whether a right or control click on `element` is handed on to open its menu. Not on no
+    /// element (empty space, a merged element, a gap): there is no menu there, and SwiftUI opens
+    /// an empty one when the menu it last built for the chart had items.
+    public static func handsOn(contextClickOn element: ChartMenuTarget) -> Bool {
+        element != .nothing
+    }
+
+    /// Takes `event`; returns what it asks of the hover.
+    @discardableResult
+    public mutating func apply(_ event: ChartMenuTarget.Event) -> HoverChange {
+        let before = held
+        change(event)
+        if held != before { return held == .nothing ? .followPointer : .lightHeld }
+        // A click says where the pointer is, whatever the hover last said.
+        if case .contextClicked = event { return .followPointer }
+        return .none
+    }
+
+    private mutating func change(_ event: ChartMenuTarget.Event) {
         // Followed also while the menu is open: it is what a right-click acts on once it closes.
         pointed = pointed.applying(event)
         switch event {
@@ -98,7 +127,16 @@ public struct ChartMenu: Sendable, Equatable {
     /// knows where a click falls on it (`verified`, `geometryAgrees`): else it claims nothing.
     public static func isOwn(contextClick: Bool, sameWindow: Bool, verified: Bool, point: (x: Double, y: Double),
                              size: (width: Double, height: Double)) -> Bool {
-        contextClick && sameWindow && verified
+        contextClick && isOnChart(inItsWindow: sameWindow, verified: verified, point: point, size: size)
+    }
+
+    /// Whether a click, or the pointer, at `point` is on the chart: in the chart's own window
+    /// (`inItsWindow`; for the pointer, with that window the front one there), within its `size`,
+    /// once the chart knows where a place of the window falls on it (`verified`). When a menu
+    /// closes, this is how the chart learns where the pointer really is.
+    public static func isOnChart(inItsWindow: Bool, verified: Bool, point: (x: Double, y: Double),
+                                 size: (width: Double, height: Double)) -> Bool {
+        inItsWindow && verified
             && point.x >= 0 && point.y >= 0 && point.x <= size.width && point.y <= size.height
     }
 

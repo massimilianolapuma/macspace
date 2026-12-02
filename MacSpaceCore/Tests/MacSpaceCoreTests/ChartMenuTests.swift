@@ -145,6 +145,59 @@ private func menu(_ events: ChartMenuTarget.Event...) -> ChartMenu {
     #expect(passed.target == a)
 }
 
+// MARK: What the hover shows after an event
+
+/// What the last of `events` asks of the hover.
+private func change(after events: ChartMenuTarget.Event...) -> ChartMenu.HoverChange {
+    var menu = ChartMenu()
+    var change = ChartMenu.HoverChange.none
+    for event in events { change = menu.apply(event) }
+    return change
+}
+
+@Test func openingLightsTheElementAndClosingPutsTheHoverBackWhereThePointerIs() {
+    #expect(change(after: .hovered(a), .menuOpened(on: a)) == .lightHeld)
+    // Reopened on another element: that one is lit.
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .menuOpened(on: b)) == .lightHeld)
+    // Closed, acted on, or its element gone: the hover is shown anew where the pointer really
+    // is. The hover's own last reading is from before the menu.
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .menuClosed) == .followPointer)
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .menuActed) == .followPointer)
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .chartChanged(shown: [7])) == .followPointer)
+}
+
+@Test func aRightClickAlwaysPutsTheHoverWhereTheClickIs() {
+    // The menu was open on `a` and the hover still says so; the click is on empty space: the
+    // hover follows the click, so no card of `a` is left beside it.
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .contextClicked(on: .nothing)) == .followPointer)
+    // The same when the first menu's end was told first, and when no menu was open at all: the
+    // click's place is the pointer's, whatever the hover last said.
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .menuClosed, .contextClicked(on: .nothing)) == .followPointer)
+    #expect(change(after: .hovered(a), .hoverEnded, .contextClicked(on: b)) == .followPointer)
+}
+
+@Test func whatMovesNothingOfTheHover() {
+    // The hover itself, also while the menu is open (`showsHover` says whether it shows).
+    #expect(change(after: .hovered(a)) == .none)
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .hovered(b)) == .none)
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .hoverEnded) == .none)
+    // A menu that was not the chart's, or a click elsewhere: the chart's hover is its own.
+    #expect(change(after: .hovered(a), .menuClosed) == .none)
+    #expect(change(after: .hovered(a), .menuActed) == .none)
+    // A menu told open on no element (nothing was held): nothing to do.
+    #expect(change(after: .hovered(a), .menuOpened(on: .nothing)) == .none)
+    // A refresh that keeps the menu's element.
+    #expect(change(after: .hovered(a), .menuOpened(on: a), .chartChanged(shown: [4])) == .none)
+}
+
+@Test func aRightClickOnNoElementIsNotHandedOn() {
+    // On empty space, a merged element, a gap: no menu. SwiftUI would open an empty one when
+    // the menu it last had there had items, so the click stops at the chart.
+    #expect(!ChartMenu.handsOn(contextClickOn: .nothing))
+    #expect(ChartMenu.handsOn(contextClickOn: a))
+    #expect(ChartMenu.handsOn(contextClickOn: .center))
+}
+
 // MARK: Whose menu
 
 private let chart = (width: 600.0, height: 400.0)
@@ -168,6 +221,16 @@ private let chart = (width: 600.0, height: 400.0)
     #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: true, point: (x: 300, y: 400.5), size: chart))
     // The chart cannot tell yet where a click falls on it: it claims nothing.
     #expect(!ChartMenu.isOwn(contextClick: true, sameWindow: true, verified: false, point: inside, size: chart))
+}
+
+@Test func thePointerIsOnTheChartOnlyWhereTheChartIsInFront() {
+    // Asked when a menu closes, to put the hover back where the pointer really is.
+    let inside = (x: 300.0, y: 200.0)
+    #expect(ChartMenu.isOnChart(inItsWindow: true, verified: true, point: inside, size: chart))
+    // Another window is in front there (a sheet, another app), or the pointer is beside the chart.
+    #expect(!ChartMenu.isOnChart(inItsWindow: false, verified: true, point: inside, size: chart))
+    #expect(!ChartMenu.isOnChart(inItsWindow: true, verified: true, point: (x: -4, y: 200), size: chart))
+    #expect(!ChartMenu.isOnChart(inItsWindow: true, verified: false, point: inside, size: chart))
 }
 
 @Test func aClicksPlaceIsTrustedOnceItAgreesWithThePointers() {
