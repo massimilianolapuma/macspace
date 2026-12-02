@@ -100,6 +100,41 @@ func scanFixture(_ fx: Fixture) async throws -> (ScanStore, ScanSummary) {
     #expect(await store.unverifiedDirectories == [FileTree.root])
 }
 
+/// Set once by a reader, read by the test.
+private final class ReadReached: Sendable {
+    let value = Mutex(false)
+}
+
+/// Cancelled while its last folder is read, with nothing left to start (#92): the read is cut
+/// short, so the scan reports cancelled, never a complete tree, and the folder stays unverified.
+@Test func aCancelDuringTheLastReadReportsCancelled() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/b", bytes: 1)
+    let leaf = fx.root.path + "/a"
+    let reached = ReadReached()
+    let scanner = Scanner(rootPath: fx.root.path, boundary: try .forFolder(fx.root.path)) {
+        path throws(DirectoryReadError) in
+        if path == leaf {
+            reached.value.withLock { $0 = true }
+            // Held until the scan is cancelled (bounded, so a failing test cannot hang the run).
+            let deadline = Date.now + 10
+            while !Task.isCancelled, Date.now < deadline { usleep(1_000) }
+        }
+        return try DirectoryReader.read(path: path)
+    }
+    let store = ScanStore(rootName: "fx", rootPath: fx.root.path, history: FakeChangeHistory(start: nil))
+    let scan = Task { await scanner.scan(into: store) }
+    let deadline = ContinuousClock.now + .seconds(10)
+    while !reached.value.withLock({ $0 }), ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(1)) }
+    try #require(reached.value.withLock { $0 })
+    scan.cancel()
+    let summary = await scan.value
+
+    #expect(summary.wasCancelled)
+    let a = try #require(await store.node(atPath: leaf))
+    #expect(await store.unverifiedDirectories.contains(a))
+}
+
 @Test func completedScanFinishesStoreWithItsDevices() async throws {
     let fx = try Fixture(); defer { fx.cleanup() }
     try fx.file("a/b", bytes: 1)
