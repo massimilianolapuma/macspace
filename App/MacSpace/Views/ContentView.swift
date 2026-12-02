@@ -4,15 +4,10 @@ import QuickLook
 import SwiftUI
 
 struct ContentView: View {
-    @State private var model = ScanModel()
-    /// What to scan; the last one used, across launches (`lastTargetKey`).
-    @State private var target: ScanTarget = Self.rememberedFolder().map { .folder($0.url) } ?? .startupDisk
-    /// The folder picked with "Scegli cartella…" and its display name, resolved once.
-    @State private var chosenFolder: (url: URL, name: String)? = Self.rememberedFolder()
+    @State private var model: ScanModel
+    /// What to scan, the chosen folder and the mounted volumes, for `model` (`TargetModel`).
+    @State private var targets: TargetModel
     @State private var choosingFolder = false
-    /// Mounted volumes the user can browse (external disks and the like), refreshed as volumes
-    /// come and go.
-    @State private var volumes: [(url: URL, name: String)] = []
     @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
@@ -34,6 +29,12 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The chart's opacity while a navigation has not landed.
     static let waitingOpacity = 0.6
+
+    init() {
+        let model = ScanModel()
+        _model = State(initialValue: model)
+        _targets = State(initialValue: TargetModel(scan: model))
+    }
 
     var body: some View {
         content
@@ -66,7 +67,8 @@ struct ContentView: View {
                                           max: WindowLayout.inspectorMaxWidth)
             }
             .focusedSceneValue(\.goUp, canGoUp ? GoUpAction(model: model) : nil)
-            .focusedSceneValue(\.fullScan, canFullScan ? FullScanAction(model: model, safety: safety, target: target) : nil)
+            .focusedSceneValue(\.fullScan, canFullScan
+                ? FullScanAction(model: model, safety: safety, target: targets.target) : nil)
             .focusedSceneValue(\.revealInFinder, canReveal ? RevealAction(model: model) : nil)
             .modifier(QuickLookPanel(model: model, enabled: canReveal))
             .background {
@@ -92,36 +94,22 @@ struct ContentView: View {
                 model.updateEnvironment(safety.environment)
             }
             .task { safety.start() }
-            .task { volumes = Self.mountedVolumes() }
+            .task { targets.readVolumes() }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
-                volumes = Self.mountedVolumes()
+                targets.volumeMounted()
             }
-            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
-                volumes = Self.mountedVolumes()
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) {
+                targets.volumeUnmounted($0.userInfo ?? [:])
             }
-            .task {
-                // The last target reopens from its snapshot, refreshed out of sight; without one,
-                // the window waits for "Analizza" as on a first launch.
-                forgetMissingFolder()
-                model.open(target, scanIfMissing: false)
+            .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didRenameVolumeNotification)) {
+                targets.volumeRenamed($0.userInfo ?? [:])
             }
+            .task { targets.openLastTarget() }
             .navigationTitle(Text(verbatim: model.breadcrumb.last?.name ?? "MacSpace"))
             .toolbar(removing: .title)
             .toolbar { toolbar }
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
-                if case let .success(url) = result {
-                    // Resolved here, once: the toolbar reads the name on every progress update.
-                    chosenFolder = (url, ScanModel.root(of: .folder(url)).name)
-                    target = .folder(url)
-                }
-            }
-            .onChange(of: target) {
-                Self.remember(target)
-                // Its snapshot shows at once and refreshes; without one, picking another target
-                // mid-scan replaces the running scan, else nothing starts.
-                let running = model.isScanning || model.update != nil
-                if running { safety.rebuildApps() }
-                model.open(target, scanIfMissing: running)
+                if case let .success(url) = result { targets.choose(url, replacingScan: safety.rebuildApps) }
             }
             .sheet(isPresented: $showOnboarding) {
                 OnboardingView(dismiss: { showOnboarding = false })
@@ -220,21 +208,24 @@ struct ContentView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Menu {
-                Picker(selection: $target) {
+                Picker(selection: Binding { targets.target } set: {
+                    targets.select($0, replacingScan: safety.rebuildApps)
+                }) {
                     Text(verbatim: ScanModel.startupDiskName).tag(ScanTarget.startupDisk)
-                    if let chosenFolder {
+                    if let chosenFolder = targets.chosenFolder {
                         Text(verbatim: chosenFolder.name).tag(ScanTarget.folder(chosenFolder.url))
                     }
                 } label: {
                     EmptyView()
                 }
                 .pickerStyle(.inline)
-                if !volumes.isEmpty {
+                // The chosen volume shows once, above, as the chosen folder.
+                let listed = targets.listedVolumes
+                if !listed.isEmpty {
                     Section("Volumi") {
-                        ForEach(volumes, id: \.url) { volume in
+                        ForEach(listed, id: \.path) { volume in
                             Button {
-                                chosenFolder = volume
-                                target = .folder(volume.url)
+                                targets.choose(volume, replacingScan: safety.rebuildApps)
                             } label: {
                                 Label(volume.name, systemImage: "externaldrive")
                             }
@@ -244,10 +235,10 @@ struct ContentView: View {
                 Divider()
                 Button("Scegli cartella…") { choosingFolder = true }
             } label: {
-                Label(Self.shortened(targetName), systemImage: target == .startupDisk ? "internaldrive" : "folder")
+                Label(Self.shortened(targets.targetName), systemImage: targetIcon)
                     .labelStyle(.titleAndIcon)
             }
-            .help(Text(verbatim: targetName))
+            .help(Text(verbatim: targets.targetName))
         }
         ToolbarItem(placement: .status) {
             ChartKindPicker(selection: $chart)
@@ -292,53 +283,12 @@ struct ContentView: View {
         }
     }
 
-    /// Scans `target`; the installed apps are indexed again meanwhile (apps installed or removed
+    /// Scans the target; the installed apps are indexed again meanwhile (apps installed or removed
     /// since launch), keeping the previous index until the new one lands.
     /// With a snapshot of it on screen, refreshes it (only what changed since).
     private func startScan() {
         safety.rebuildApps()
-        model.open(target, scanIfMissing: true)
-    }
-
-    /// Mounted volumes other than the startup disk and its system volumes, by name.
-    private static func mountedVolumes() -> [(url: URL, name: String)] {
-        let urls = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeLocalizedNameKey],
-                                                         options: [.skipHiddenVolumes]) ?? []
-        return urls.compactMap { url in
-            let path = url.path(percentEncoded: false)
-            guard path != "/", !path.hasPrefix("/System/Volumes/") else { return nil }
-            let name = (try? url.resourceValues(forKeys: [.volumeLocalizedNameKey]))?.volumeLocalizedName
-                ?? url.lastPathComponent
-            return (url, name)
-        }
-    }
-
-    /// Where the last target is remembered: "startupDisk", or a folder's path.
-    private static let lastTargetKey = "lastScanTarget"
-
-    /// The remembered folder, when the last target was one that still exists.
-    private static func rememberedFolder() -> (url: URL, name: String)? {
-        guard let path = UserDefaults.standard.string(forKey: lastTargetKey), path != "startupDisk",
-              FileManager.default.fileExists(atPath: path) else { return nil }
-        let url = URL(filePath: path, directoryHint: .isDirectory)
-        return (url, ScanModel.root(of: .folder(url)).name)
-    }
-
-    private static func remember(_ target: ScanTarget) {
-        let value = switch target {
-        case .startupDisk: "startupDisk"
-        case .folder: ScanModel.root(of: target).path
-        }
-        UserDefaults.standard.set(value, forKey: lastTargetKey)
-    }
-
-    /// The folder snapshot goes when the folder it was taken of is gone (whichever folder it is,
-    /// never another still there, #81); the remembered folder gone, the startup disk is remembered.
-    private func forgetMissingFolder() {
-        SnapshotFolder.standard.forgetGoneFolder()
-        guard let path = UserDefaults.standard.string(forKey: Self.lastTargetKey), path != "startupDisk",
-              !FileManager.default.fileExists(atPath: path) else { return }
-        Self.remember(.startupDisk)
+        model.open(targets.target, scanIfMissing: true)
     }
 
     /// Up while the Trash confirmation or its result shows; closing it (never during a move)
@@ -374,11 +324,12 @@ struct ContentView: View {
         return String(name.prefix(keep - keep / 2)) + "…" + String(name.suffix(keep / 2))
     }
 
-    /// The target's name after resolving links, as the chart root shows it.
-    private var targetName: String {
-        switch target {
-        case .startupDisk: ScanModel.startupDiskName
-        case .folder: chosenFolder?.name ?? ""
+    /// The toolbar's icon: the startup disk's, a volume's for a volume's root, else a folder's.
+    private var targetIcon: String {
+        switch targets.icon {
+        case .startupDisk: "internaldrive"
+        case .volume: "externaldrive"
+        case .folder: "folder"
         }
     }
 }

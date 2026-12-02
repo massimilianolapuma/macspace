@@ -459,9 +459,9 @@ struct FolderSnapshotSlotTests {
     }
 
     /// A folder deleted since its scan: its snapshot, with every file name of the deleted folder,
-    /// is still in the caches. The launch check removes it (`forgetGoneFolder`, which `ContentView`
-    /// calls on the app's own snapshot folder, where no test reaches; here on the test's), and
-    /// with the slot empty nothing shows for the folder.
+    /// is still in the caches. The launch check removes it (`forgetGoneFolder`, which
+    /// `TargetModel.openLastTarget` calls on the model's snapshot folder; here directly on the
+    /// test's), and with the slot empty nothing shows for the folder.
     @Test func aGoneFoldersSnapshotIsRemovedByTheLaunchCheck() async throws {
         let (a, targetA, _) = try folder(holding: "a.bin")
         let (snapshots, _) = try await earlierLaunchScans(targetA)

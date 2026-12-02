@@ -101,3 +101,14 @@ private func parse(containers: Data?, snapshots: Data? = nil, device: String = "
     // In time, its output.
     #expect(VolumeInfo.run(executable: "/bin/echo", ["x"], deadline: .now() + 5) == Data("x\n".utf8))
 }
+
+/// The popover lists the first `listedSnapshots` local snapshots and says how many more there are
+/// (#82): "e altre N".
+@Test func snapshotRowsStopAtTheLimit() {
+    func names(_ count: Int) -> [String] { (0..<count).map { "snap-\($0)" } }
+    #expect(VolumeInfo.listedSnapshots == 5)
+    #expect(VolumeInfo.snapshotRows([]) == VolumeInfo.SnapshotRows(names: [], more: 0))
+    #expect(VolumeInfo.snapshotRows(names(5)) == VolumeInfo.SnapshotRows(names: names(5), more: 0))
+    #expect(VolumeInfo.snapshotRows(names(6)) == VolumeInfo.SnapshotRows(names: names(5), more: 1))
+    #expect(VolumeInfo.snapshotRows(names(12)) == VolumeInfo.SnapshotRows(names: names(5), more: 7))
+}

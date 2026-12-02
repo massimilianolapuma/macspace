@@ -104,6 +104,22 @@ public struct VolumeInfo: Sendable, Equatable {
                      available: UInt64(clamping: available))
     }
 
+    // MARK: - Snapshot rows
+
+    /// The local snapshots the popover lists, and how many more there are ("e altre N").
+    public struct SnapshotRows: Sendable, Equatable {
+        public var names: [String]
+        public var more: Int
+    }
+
+    /// The most local snapshots the popover lists by name (#82).
+    public static let listedSnapshots = 5
+
+    /// The first `listedSnapshots` of `names`, and how many are left out.
+    public static func snapshotRows(_ names: [String]) -> SnapshotRows {
+        SnapshotRows(names: Array(names.prefix(listedSnapshots)), more: max(0, names.count - listedSnapshots))
+    }
+
     // MARK: - Helpers
 
     private static func role(_ roles: [String]) -> Role {

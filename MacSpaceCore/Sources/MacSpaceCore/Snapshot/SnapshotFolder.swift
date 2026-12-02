@@ -84,6 +84,15 @@ public struct SnapshotFolder: Sendable {
         return saved
     }
 
+    /// Re-keys the folder snapshot of `old` to `new`, its root named `rootName`: the folder moved
+    /// with its volume, renamed (#82). The same scan, saved again under the new path; false when
+    /// there is no valid snapshot of `old` (as `load` judges it) or it cannot be written. Reads and
+    /// writes a whole snapshot: call it off the main actor.
+    public func moveFolder(from old: String, to new: String, rootName: String) -> Bool {
+        guard let saved = load(.folder(path: old)) else { return false }
+        return (try? save(saved.moved(to: new, rootName: rootName))) != nil
+    }
+
     /// Deletes the folder snapshot when the folder it was taken of is gone (read from its header):
     /// at launch, so a deleted folder's file names do not stay in the caches. Another folder's,
     /// still there, stays (#81). A link in place of the file is deleted, never read.
