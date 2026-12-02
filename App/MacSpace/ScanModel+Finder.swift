@@ -7,7 +7,22 @@ extension ScanModel {
     /// What a context menu opened on `node` acts on: the selection when `node` is in it with others,
     /// else `node` alone.
     func menuTargets(for node: NodeID) -> [NodeID] {
-        ItemMenuRules.targets(clicked: node, selection: menuSelection)
+        let selection = menuSelection
+        // Below a folder of the selection it is not selected itself, whatever a ⌘-click a moment
+        // ago asked: the store keeps the folder alone (#83).
+        if isBelowSelectedFolder(node, in: selection) { return [node] }
+        return ItemMenuRules.targets(clicked: node, selection: selection)
+    }
+
+    /// The "Seleziona" / "Deseleziona" item of a menu opened on `node`: which of the two it says,
+    /// and whether it can be chosen. Both go by the selection the menus read (`menuSelection`), so
+    /// the item says what a click on it will find (#83). Below a folder of that selection `node`
+    /// is not selected itself, whatever was asked (the store keeps the folder alone): "Seleziona",
+    /// not available.
+    func selectItem(for node: NodeID) -> (deselects: Bool, enabled: Bool) {
+        let selection = menuSelection
+        let below = isBelowSelectedFolder(node, in: selection)
+        return (deselects: selection.contains(node) && !below, enabled: isSelectable(node) && !below)
     }
 
     /// The selection as the menus read it: with the changes still on their way to the store, so a

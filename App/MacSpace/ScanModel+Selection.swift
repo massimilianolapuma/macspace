@@ -34,7 +34,14 @@ extension ScanModel {
     /// for deeper chart elements, the folders on screen above it (`segmentParents`/`tileParents`,
     /// kept with the chart elements, so this costs a walk up, not a map per call).
     func isInsideSelection(_ node: NodeID) -> Bool {
-        guard !selection.isEmpty, !selection.contains(node) else { return false }
+        !selection.contains(node) && isBelowSelectedFolder(node, in: selection)
+    }
+
+    /// Whether a folder of `selection` is above `node`, an element of the chart or a row of the
+    /// list: on the breadcrumb or among the folders the chart draws above it. `selection` may be
+    /// the one the menus read (`menuSelection`), where `node` itself may be asked for too.
+    func isBelowSelectedFolder(_ node: NodeID, in selection: Set<NodeID>) -> Bool {
+        guard !selection.isEmpty else { return false }
         if breadcrumb.contains(where: { selection.contains($0.id) }) { return true }
         let parents = switch shownChart {
         case .sunburst: segmentParents
@@ -117,6 +124,14 @@ extension ScanModel {
     /// has landed.
     func requestTrashOfSelection() {
         requestTrash { $0 }
+    }
+
+    /// "Sposta nel Cestino…" in a menu opened on `node`: the selection when `node` is in it with
+    /// others, else `node` alone (`ItemMenuRules.targets`), decided on the selection as the store
+    /// answered it, once every pending change has landed. Never on the one the menus read: a
+    /// ⌘-click the store refuses or folds into a folder must not widen what the sheet opens on (#83).
+    func requestTrash(menuOn node: NodeID) {
+        requestTrash { Set(ItemMenuRules.targets(clicked: node, selection: $0)) }
     }
 
     /// Waits for pending selection changes, then sets `pendingTrash` to what the store allows of

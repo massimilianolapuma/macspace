@@ -34,10 +34,14 @@ extension ScanModel {
         Task { await open(paths: paths, clicked: clicked, request: request) }
     }
 
-    /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
+    /// "Archivio › Anteprima" (⌘Y): the previewable items of `previewTargets`.
     func previewSelection() {
-        preview(selection.sorted(), clicked: nil)
+        preview(previewTargets, clicked: nil)
     }
+
+    /// What "Archivio › Anteprima" goes by, and is there for while not empty: the selection as the
+    /// menus read it (`menuSelection`), so ⌘Y right after a ⌘-click counts the element clicked (#83).
+    var previewTargets: [NodeID] { menuSelection.sorted() }
 
     /// Opens the panel on the files of `paths` still on this Mac (not gone, not evicted to the cloud
     /// since the scan), or beeps when the clicked one is not or none is left; nothing when a newer

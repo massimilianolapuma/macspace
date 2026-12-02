@@ -101,17 +101,19 @@ struct NodeContextMenu: View {
                 acted()
             }
         }
+        // As the click will find it: with a ⌘-click a moment ago already counted (#83).
+        let select = model.selectItem(for: node)
         Button {
             ChartSelection.toggle(node, in: model)
             acted()
         } label: {
-            // As the click will find it: with a ⌘-click a moment ago already counted (#83).
-            model.menuSelection.contains(node) ? Text("Deseleziona") : Text("Seleziona")
+            select.deselects ? Text("Deseleziona") : Text("Seleziona")
         }
-        .disabled(!model.isSelectable(node) || model.isInsideSelection(node))
+        .disabled(!select.enabled)
         Divider()
         Button("Sposta nel Cestino…") {
-            if targets.count == 1 { model.requestTrash([node]) } else { model.requestTrashOfSelection() }
+            // Its scope is decided on the selection the store answers, not on `targets` (#83).
+            model.requestTrash(menuOn: node)
             acted()
         }
         .disabled(model.trashUnavailableReason != nil
