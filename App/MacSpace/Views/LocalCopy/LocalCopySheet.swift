@@ -12,6 +12,8 @@ struct LocalCopySheet: View {
     let dismiss: () -> Void
     @State private var running = false
     @State private var outcome: EvictOutcome?
+    /// Why nothing was removed, when the model was busy and refused (#84).
+    @State private var refusal: LocalCopyRefusal?
     @Environment(\.colorScheme) private var scheme
 
     private var iCloud: [LocalCopy] { copies.filter(\.isICloud) }
@@ -78,7 +80,13 @@ struct LocalCopySheet: View {
             Button("Rimuovi copia locale") {
                 running = true
                 Task {
-                    outcome = await model.evictLocalCopies(iCloud) ?? EvictOutcome()
+                    switch await model.evictLocalCopies(iCloud) {
+                    case let .success(done):
+                        outcome = done
+                    case let .failure(why):
+                        refusal = why
+                        outcome = EvictOutcome()
+                    }
                     running = false
                 }
             }
@@ -126,6 +134,7 @@ struct LocalCopySheet: View {
              : String(localized: "Liberati \(Formatters.bytes(freed))"))
             .fontWeight(.semibold)
             .monospacedDigit()
+        if let refusal { note(refusal.text) }
         if !outcome.skipped.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(outcome.skipped, id: \.node) { skipped in
