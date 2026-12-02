@@ -85,9 +85,9 @@ final class ScanModel {
     @ObservationIgnored var listReloadedAt: ContinuousClock.Instant?
     /// A clicked "altri"'s first index, waiting for its rows to load (`showMerged`).
     @ObservationIgnored var pendingMerged: Int?
-    /// The index in `listRows` of the first item a clicked "altri" stood for: those rows light up
-    /// for a moment, and the list scrolls to the first (`listScrollTarget`).
-    var mergedFrom: Int?
+    /// The rows a clicked "altri" stood for, while they are lit (`litRows`); the list scrolls to
+    /// the first (`listScrollTarget`).
+    var mergedFlash = MergedFlash()
     /// The row the list should scroll to, top-aligned; the list clears it once there.
     var listScrollTarget: NodeID?
     /// Bumped to ask the window to show the inspector on "Elementi" (a click on "altri").
@@ -398,6 +398,7 @@ final class ScanModel {
         segments = []
         tiles = []
         biggest = []
+        biggestTotal = 0
         breadcrumb = []
         categoryTotals = [:]
         ageTotals = [:]
@@ -596,6 +597,7 @@ final class ScanModel {
             let tile = snapshot.tiles.first { $0.id == hoveredID }
             if tile != hoveredTile { hoveredTile = tile }
         }
+        listViewsLanded()
     }
 
     /// The scan boundary of `target` at `rootPath`; one that cannot even be stat'ed allows
@@ -639,6 +641,7 @@ final class ScanModel {
             tiles = []
             shownChart = chart
             biggest = []
+            biggestTotal = 0
             // The root's crumb from the first frame: the path row names what is being scanned
             // before the first refresh lands.
             breadcrumb = [NodeRow(id: FileTree.root, name: rootName, size: 0, kind: .directory, flags: [],
@@ -912,7 +915,8 @@ final class ScanModel {
     private func swap(to new: ScanStore, rootName: String, target: ScanTarget, scannedAt: Date,
                       fullDiskAccess: Bool) async -> Bool {
         guard !Task.isCancelled else { return false }
-        // An expanded list stays expanded when the folder is still there (#55).
+        // An expanded list stays expanded when the folder is still there (#55) and still has more
+        // children than the list shows anyway (#83).
         let expandedThrough = listExpanded ? max(0, listRows.count - 1) : nil
         guard let old = store else {
             install(new, rootName: rootName, target: target, scannedAt: scannedAt, fullDiskAccess: fullDiskAccess)
@@ -947,7 +951,7 @@ final class ScanModel {
                 keepViews: view != nil)
         center = mapped
         if let view { apply(view, chart: laidOut.chart, size: laidOut.size) }
-        if let expandedThrough, sameFolder { expandList(through: expandedThrough, userInitiated: false) }
+        if let expandedThrough, sameFolder, canExpandList { expandList(through: expandedThrough, userInitiated: false) }
         if !kept.isEmpty { changeSelection { _ in kept } }
         return true
     }

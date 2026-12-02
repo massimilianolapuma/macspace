@@ -66,12 +66,12 @@ struct BiggestListView: View {
                 LazyVStack(spacing: 0) {
                     let rows = model.shownRows
                     // The rows a clicked "altri" stood for, while they are lit (rarely: no cost otherwise).
-                    let lit: Set<NodeID> = model.mergedFrom.map { Set(rows[min($0, rows.count)...].map(\.id)) } ?? []
+                    let lit = model.litRows
                     ForEach(rows) { row in
                         BiggestRow(model: model, row: row, total: model.breadcrumb.last?.size ?? 0,
                                    colorMode: colorMode,
                                    lit: lit.contains(row.id),
-                                   hover: { hover(row, $0) },
+                                   hover: { model.hoverListRow(row.id, $0) },
                                    open: { model.drill(into: row.id) })
                             .id(row.id)
                             .onAppear { if row.id == rows.last?.id { model.loadMoreRows() } }
@@ -80,7 +80,7 @@ struct BiggestListView: View {
                 }
                 .padding(.horizontal, WindowLayout.inspectorMargin - WindowLayout.chromeBleed)
                 .padding(.bottom, WindowLayout.gap)
-                .animation(.easeOut(duration: 0.4), value: model.mergedFrom)
+                .animation(.easeOut(duration: 0.4), value: model.mergedFlash.first)
             }
             // A clicked "altri" (#55): its first item at the top.
             // Also when the list appears with a target set (the inspector was hidden or on another tab).
@@ -110,16 +110,6 @@ struct BiggestListView: View {
         // Under the rows' names, as in the suggestions.
         .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot + BiggestRow.iconLead)
         .padding(.vertical, 6)
-    }
-
-    private func hover(_ row: NodeRow, _ inside: Bool) {
-        if inside {
-            model.hoverFirstLevel(row.id)
-            model.listFocus = row.id
-        } else {
-            if model.hoveredNode == row.id { model.hoverFirstLevel(nil) }
-            if model.listFocus == row.id { model.listFocus = nil }
-        }
     }
 }
 
