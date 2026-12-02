@@ -166,6 +166,38 @@ struct RefreshCancelTests {
         withExtendedLifetime((folder, other)) {}
     }
 
+    /// Another target picked quietly while a refresh waits on the history (`TargetModel` after a
+    /// rename, or a pick while nothing runs): a folder without a snapshot, opened without a scan,
+    /// so the work that replaces the refresh starts nothing and never reaches an update's end.
+    /// The refresh's "update running" state still goes (#93): no "Interrompi", no "Aggiornamento
+    /// in corso…", the Trash available again on the tree that stays.
+    @Test func aQuietPickDuringARefreshLeavesNoUpdateBehind() async throws {
+        let (folder, target, root) = try fixture()
+        let elsewhere = try ThrowawayFolder()
+        let gate = GatedChangeHistory(answer: .folders([root + "/A"]))
+        // Also when the test throws: nothing stays waiting at the gate.
+        defer { gate.open() }
+        let (model, _) = try makeModel(history: gate)
+        let old = try await scanThenChangeTheDisk(model, target, in: folder, root: root)
+
+        model.open(target, scanIfMissing: true)
+        try await waitUntil { model.update == .refresh && gate.asked }
+        model.open(.folder(elsewhere.scanRoot), scanIfMissing: false)
+        gate.open()
+        try await settle(model)
+
+        #expect(model.update == nil)
+        #expect(model.updateProgress == nil)
+        #expect(!model.isScanning)
+        // Nothing replaced the tree on screen: it is the first scan's, as it was.
+        #expect(model.store === old)
+        try await expectTheTreeFromBefore(old, root: root)
+        try await waitUntil { model.trashUnavailableReason == nil }
+        #expect(!gate.timedOut)
+        // The fixtures go with the folders: they live until here.
+        withExtendedLifetime((folder, elsewhere)) {}
+    }
+
     // MARK: Held in the swap
 
     /// How a refresh is stopped.
