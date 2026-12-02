@@ -355,7 +355,7 @@ private struct DuplicateCopyRow: View {
             }
         }
         .finderActions { model.revealInFinder(paths: [copy.path]) } copy: { model.copyPaths(paths: [copy.path]) }
-        .previewAction(.available) { model.preview(paths: [copy.path], clicked: copy.path) }
+        .previewAction(.available) { model.preview(copy, in: group) }
         .contextMenu { DuplicateRowMenu(model: model, copy: copy, group: group) }
     }
 

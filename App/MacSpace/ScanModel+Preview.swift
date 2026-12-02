@@ -34,6 +34,27 @@ extension ScanModel {
         Task { await open(paths: paths, clicked: clicked, request: request) }
     }
 
+    // What a row or a chart element previews. Its context menu and its VoiceOver action both call
+    // these, so both hand the panel the same files (#84).
+
+    /// "Anteprima" on a chart element or a largest-items row: the selection when `node` is in it
+    /// with others (`menuTargets`), showing `node`; else `node` alone.
+    func preview(node: NodeID) {
+        preview(menuTargets(for: node), clicked: node)
+    }
+
+    /// "Anteprima" on a suggestion row: the files of its section that can be previewed, showing
+    /// `item`'s.
+    func preview(_ item: SuggestionItem, in section: [SuggestionItem]) {
+        preview(paths: section.filter { $0.preview == .available }.map(\.path), clicked: item.path)
+    }
+
+    /// "Anteprima" on a duplicate copy row: the copies of its group (files on this Mac: the
+    /// search skips cloud-only ones), showing `copy`.
+    func preview(_ copy: DuplicateCopy, in group: DuplicateGroup) {
+        preview(paths: group.copies.map(\.path), clicked: copy.path)
+    }
+
     /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
     func previewSelection() {
         preview(selection.sorted(), clicked: nil)
