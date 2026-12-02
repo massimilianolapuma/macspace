@@ -302,32 +302,42 @@ private struct DuplicateCopyRow: View {
                 .padding(.leading, WindowLayout.chromeBleed + WindowLayout.rowSlot)
                 .accessibilityHidden(true)
             Button { model.reveal(copy.node) } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                        .foregroundStyle(FusionPalette.primaryText(scheme))
-                    if let label = Self.roleLabel(role) {
-                        Text(verbatim: label)
-                            .foregroundStyle(FusionPalette.secondaryText(scheme))
-                            .fixedSize()
-                            .help(role == .foreign
-                                  ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
-                                  : Text(verbatim: copy.path))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .font(.callout)
-                .padding(.leading, WindowLayout.checkboxTextGap)
-                .padding(.trailing, WindowLayout.chromeBleed)
-                .padding(.vertical, 4)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                Text(verbatim: Self.displayPath(copy.path, root: model.shownRootPath))
+                    .font(.callout)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .foregroundStyle(FusionPalette.primaryText(scheme))
+                    .padding(.leading, WindowLayout.checkboxTextGap)
+                    .padding(.vertical, 4)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .pointerStyle(.link)
             .help(Text(verbatim: copy.path))
+            // The path takes the room it needs first; the role's label never shrinks.
+            .layoutPriority(1)
+            // Beside the path's button, not in it: a tooltip inside a button's label never shows
+            // (the button's own covers it). A click here, or after it, shows the copy too.
+            HStack(alignment: .firstTextBaseline, spacing: 0) {
+                if let label = Self.roleLabel(role) {
+                    Text(verbatim: label)
+                        .font(.callout)
+                        .foregroundStyle(FusionPalette.secondaryText(scheme))
+                        .fixedSize()
+                        .padding(.leading, 6)
+                        .help(role == .foreign
+                              ? Text("Un altro utente potrebbe modificarla, sostituirla o rimuoverla: non conta come la copia che resta")
+                              : Text(verbatim: copy.path))
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .onTapGesture { model.reveal(copy.node) }
+            .pointerStyle(.link)
         }
+        .padding(.trailing, WindowLayout.chromeBleed)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .fill(FusionPalette.primaryText(scheme).opacity(hovering ? 0.07 : 0))
