@@ -57,12 +57,22 @@ extension ScanModel {
 
     /// Applies `change` to the selection once every earlier change has landed, and keeps what the
     /// store allows of the result. Changes made for an earlier scan's store are dropped.
+    /// Until it lands, `selectionOnItsWay` holds the selection `change` asks for, so a menu opened
+    /// right after a ⌘-click already counts the element clicked (#83).
     @discardableResult
     func changeSelection(_ change: @escaping (Set<NodeID>) -> Set<NodeID>) -> Task<Bool, Never> {
         let previous = selectionWork
         let store = self.store
+        let asked = change(menuSelection)
+        // Not for a change that asks for what is there (a refresh judging the selection again).
+        if asked != menuSelection { selectionOnItsWay = asked }
+        selectionChanges += 1
+        let number = selectionChanges
         let task = Task { () -> Bool in
             await previous?.value
+            // The latest change has landed, or was dropped: the selection itself says it all, in
+            // the same turn as it is set.
+            defer { if number == selectionChanges, selectionOnItsWay != nil { selectionOnItsWay = nil } }
             guard let store, store === self.store else { return false }
             let before = selection
             let resolved = await store.resolveSelection(change(before))

@@ -177,6 +177,12 @@ final class ScanModel {
     /// Items picked for the Trash, as `ScanStore.resolveSelection` keeps them: top-most, never the
     /// root or protected. Change it with `toggleSelection` and `clearSelection`.
     var selection: Set<NodeID> = []
+    /// The selection as the changes still on their way to the store will leave it, as far as this
+    /// side can tell (the store may refuse an item, or fold it into its folder); nil when none is
+    /// on its way. The menus go by it (`menuSelection`, #83). Set by `changeSelection`.
+    var selectionOnItsWay: Set<NodeID>?
+    /// Counts the changes asked of the selection: the latest one to land clears `selectionOnItsWay`.
+    @ObservationIgnored var selectionChanges = 0
     /// Whether the selection holds a cloud item with local data: the selection bar's and the item
     /// menu's "Rimuovi … copia locale…" (#54). Set with `selection` by every re-resolve.
     var selectionHasLocalCopies = false
@@ -406,6 +412,7 @@ final class ScanModel {
         localCopyIDs = []
         selectionWork = nil
         selection = []
+        selectionOnItsWay = nil
         selectionHasLocalCopies = false
         selectionTotal = 0
         highlighted = []
@@ -654,6 +661,7 @@ final class ScanModel {
         selectionWork = nil
         scanSettled = false
         selection = []
+        selectionOnItsWay = nil
         selectionHasLocalCopies = false
         selectionTotal = 0
         highlighted = []
