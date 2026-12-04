@@ -21,7 +21,7 @@ struct SettingsView: View {
                         Text("MacSpace userà questa lingua dal prossimo avvio.")
                             .foregroundStyle(.secondary)
                         Spacer()
-                        Button("Riavvia ora") { LanguageSetting.relaunch() }
+                        Button("Riavvia ora") { AppRelaunch.now() }
                     }
                 }
             }
@@ -30,11 +30,7 @@ struct SettingsView: View {
                 Toggle("Controlla gli aggiornamenti all'avvio", isOn: $updates.checksAtLaunch)
                 LabeledContent {
                     HStack {
-                        if case .available = updates.state {
-                            Button("Scarica") { updates.openDownloadPage() }
-                        }
-                        Button("Controlla ora") { Task { await updates.checkNow() } }
-                            .disabled(updates.state == .checking || updates.current == nil)
+                        updateActions
                     }
                 } label: {
                     Text(verbatim: updateStatus)
@@ -42,7 +38,7 @@ struct SettingsView: View {
             } header: {
                 Text("Aggiornamenti")
             } footer: {
-                Text("Il controllo chiede a GitHub qual è l'ultima versione: non invia nulla sul tuo Mac. MacSpace non scarica né installa niente da solo.")
+                Text("Il controllo chiede a GitHub qual è l'ultima versione e non invia alcuna informazione sul tuo Mac. Un aggiornamento viene scaricato solo quando lo chiedi tu, e installato solo se porta la firma di MacSpace.")
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -52,15 +48,56 @@ struct SettingsView: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    /// The running version, or what the last check found.
+    /// What can be done about the state shown.
+    @ViewBuilder
+    private var updateActions: some View {
+        switch updates.state {
+        case .available, .installFailed:
+            if updates.canInstall, case .available = updates.state {
+                Button("Aggiorna") { Task { await updates.install() } }
+            } else {
+                Button("Scarica") { updates.openDownloadPage() }
+            }
+            checkNow
+        case .downloading:
+            ProgressView().controlSize(.small)
+        case .ready:
+            Button("Riavvia ora") { updates.relaunchToInstall() }
+        case .unknown, .checking, .upToDate, .failed:
+            checkNow
+        }
+    }
+
+    private var checkNow: some View {
+        Button("Controlla ora") { Task { await updates.checkNow() } }
+            .disabled(updates.state == .checking || updates.current == nil)
+    }
+
+    /// The running version, or what the last check or download came to.
     private var updateStatus: String {
         let current = updates.current?.text ?? ""
         return switch updates.state {
         case .unknown: "MacSpace \(current)"
         case .checking: String(localized: "Controllo in corso…")
         case .upToDate: String(localized: "MacSpace \(current) è la versione più recente")
-        case let .available(version): String(localized: "È disponibile MacSpace \(version.text)")
         case .failed: String(localized: "Controllo non riuscito: riprova più tardi")
+        case let .available(version): String(localized: "È disponibile MacSpace \(version.text)")
+        case let .downloading(version): String(localized: "Scaricamento di MacSpace \(version.text)…")
+        case let .ready(version): String(localized: "MacSpace \(version.text) è pronto: riavvia per installarlo")
+        case let .installFailed(_, failure): UpdateText.reason(failure)
+        }
+    }
+}
+
+/// Why an update was not installed, in words: in Settings and in the notice.
+enum UpdateText {
+    static func reason(_ failure: UpdateFailure) -> String {
+        switch failure {
+        case .location: String(localized: "MacSpace non può sostituirsi da dove si trova: spostalo in Applicazioni, o scarica la nuova versione")
+        case .download: String(localized: "Scaricamento non riuscito: riprova più tardi")
+        case .signature: String(localized: "L'aggiornamento scaricato non porta la firma di MacSpace: non è stato installato")
+        case .contents: String(localized: "L'aggiornamento scaricato non è valido: non è stato installato")
+        case .replace: String(localized: "MacSpace non ha potuto sostituire l'app: scarica la nuova versione")
         }
     }
 }

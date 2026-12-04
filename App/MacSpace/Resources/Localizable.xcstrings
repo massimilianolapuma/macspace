@@ -653,6 +653,28 @@
         }
       }
     },
+    "Aggiorna" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiorna"
+          }
+        }
+      }
+    },
     "Aggiornamenti" : {
       "localizations" : {
         "en" : {
@@ -715,6 +737,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aggiornamento in corso…"
+          }
+        }
+      }
+    },
+    "Aggiornamento non riuscito" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The update failed"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The update failed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamento non riuscito"
           }
         }
       }
@@ -1555,6 +1599,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Apri Impostazioni di Sistema"
+          }
+        }
+      }
+    },
+    "Apri la pagina di download" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the Download Page"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the Download Page"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apri la pagina di download"
           }
         }
       }
@@ -3509,24 +3575,24 @@
         }
       }
     },
-    "Il controllo chiede a GitHub qual è l'ultima versione: non invia nulla sul tuo Mac. MacSpace non scarica né installa niente da solo." : {
+    "Il controllo chiede a GitHub qual è l'ultima versione e non invia alcuna informazione sul tuo Mac. Un aggiornamento viene scaricato solo quando lo chiedi tu, e installato solo se porta la firma di MacSpace." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The check asks GitHub which version is the latest: it sends nothing about your Mac. MacSpace downloads and installs nothing by itself."
+            "value" : "The check asks GitHub which version is the latest and sends no information about your Mac. An update is downloaded only when you ask for it, and installed only if it carries MacSpace’s signature."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The check asks GitHub which version is the latest: it sends nothing about your Mac. MacSpace downloads and installs nothing by itself."
+            "value" : "The check asks GitHub which version is the latest and sends no information about your Mac. An update is downloaded only when you ask for it, and installed only if it carries MacSpace’s signature."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Il controllo chiede a GitHub qual è l'ultima versione: non invia nulla sul tuo Mac. MacSpace non scarica né installa niente da solo."
+            "value" : "Il controllo chiede a GitHub qual è l'ultima versione e non invia alcuna informazione sul tuo Mac. Un aggiornamento viene scaricato solo quando lo chiedi tu, e installato solo se porta la firma di MacSpace."
           }
         }
       }
@@ -3747,6 +3813,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Istantanee locali: non disponibili"
+          }
+        }
+      }
+    },
+    "L'aggiornamento scaricato non porta la firma di MacSpace: non è stato installato" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded update doesn’t carry MacSpace’s signature: it was not installed"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded update doesn’t carry MacSpace’s signature: it was not installed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'aggiornamento scaricato non porta la firma di MacSpace: non è stato installato"
+          }
+        }
+      }
+    },
+    "L'aggiornamento scaricato non è valido: non è stato installato" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded update is not valid: it was not installed"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The downloaded update is not valid: it was not installed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L'aggiornamento scaricato non è valido: non è stato installato"
           }
         }
       }
@@ -3989,6 +4099,94 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "MacSpace %@ è la versione più recente"
+          }
+        }
+      }
+    },
+    "MacSpace %@ è pronto" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is ready"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is ready"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ è pronto"
+          }
+        }
+      }
+    },
+    "MacSpace %@ è pronto: riavvia per installarlo" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is ready: relaunch to install it"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is ready: relaunch to install it"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ è pronto: riavvia per installarlo"
+          }
+        }
+      }
+    },
+    "MacSpace non ha potuto sostituire l'app: scarica la nuova versione" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace couldn’t replace the app: download the new version"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace couldn’t replace the app: download the new version"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace non ha potuto sostituire l'app: scarica la nuova versione"
+          }
+        }
+      }
+    },
+    "MacSpace non può sostituirsi da dove si trova: spostalo in Applicazioni, o scarica la nuova versione" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace can’t replace itself where it is: move it to Applications, or download the new version"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace can’t replace itself where it is: move it to Applications, or download the new version"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace non può sostituirsi da dove si trova: spostalo in Applicazioni, o scarica la nuova versione"
           }
         }
       }
@@ -5247,6 +5445,28 @@
         }
       }
     },
+    "Riavvia MacSpace per installarlo. Dopo l'aggiornamento va dato di nuovo l'accesso completo al disco." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch MacSpace to install it. After the update, Full Disk Access has to be granted again."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Relaunch MacSpace to install it. After the update, Full Disk Access has to be granted again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Riavvia MacSpace per installarlo. Dopo l'aggiornamento va dato di nuovo l'accesso completo al disco."
+          }
+        }
+      }
+    },
     "Riavvia ora" : {
       "localizations" : {
         "en" : {
@@ -5529,6 +5749,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Scarica"
+          }
+        }
+      }
+    },
+    "Scaricamento di MacSpace %@…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading MacSpace %@…"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Downloading MacSpace %@…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scaricamento di MacSpace %@…"
+          }
+        }
+      }
+    },
+    "Scaricamento non riuscito: riprova più tardi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The download failed: try again later"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The download failed: try again later"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scaricamento non riuscito: riprova più tardi"
           }
         }
       }
@@ -6203,6 +6467,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Stai usando la versione %@. La nuova si scarica dalla pagina di MacSpace su GitHub e si installa a mano, come la prima volta."
+          }
+        }
+      }
+    },
+    "Stai usando la versione %@. MacSpace scarica la nuova, ne controlla la firma e la installa al riavvio." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are using version %@. MacSpace downloads the new one, checks its signature and installs it on relaunch."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are using version %@. MacSpace downloads the new one, checks its signature and installs it on relaunch."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stai usando la versione %@. MacSpace scarica la nuova, ne controlla la firma e la installa al riavvio."
           }
         }
       }

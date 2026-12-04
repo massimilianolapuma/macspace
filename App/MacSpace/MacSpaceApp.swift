@@ -15,7 +15,7 @@ struct MacSpaceApp: App {
         WindowGroup {
             ContentView()
                 .environment(safety)
-                .task { await UpdateNotice.atLaunch(updates) }
+                .task { UpdateNotice.atLaunch(updates) }
         }
         .defaultSize(width: 1100, height: 720)
         .commands {
