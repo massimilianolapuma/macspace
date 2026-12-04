@@ -1712,7 +1712,14 @@
       }
     },
     "Letta in parte" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partly read"
+          }
+        }
+      }
     },
     "Liberati %@" : {
       "localizations" : {
@@ -2935,7 +2942,14 @@
       }
     },
     "Un'altra operazione è in corso: riprova tra poco" : {
-
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another operation is in progress: try again shortly"
+          }
+        }
+      }
     },
     "Un'altra voce" : {
       "localizations" : {
