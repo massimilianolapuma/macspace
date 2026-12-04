@@ -42,8 +42,8 @@ targets:
         INFOPLIST_KEY_CFBundleDisplayName: MacSpace
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        MARKETING_VERSION: "0.2.0"
-        CURRENT_PROJECT_VERSION: "2"
+        MARKETING_VERSION: "0.3.0"
+        CURRENT_PROJECT_VERSION: "3"
   # Hosted in the app (its first test bundle, #90): the tests drive the app's own types on the main
   # actor. The host has the app's bundle ID, so it starts inert (see TestHost.swift).
   MacSpaceTests:
