@@ -653,6 +653,28 @@
         }
       }
     },
+    "Aggiornamenti" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Updates"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aggiornamenti"
+          }
+        }
+      }
+    },
     "aggiornamento in corso" : {
       "localizations" : {
         "en" : {
@@ -2395,6 +2417,72 @@
         }
       }
     },
+    "Controlla aggiornamenti…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates…"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for Updates…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla aggiornamenti…"
+          }
+        }
+      }
+    },
+    "Controlla gli aggiornamenti all'avvio" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for updates at launch"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for updates at launch"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla gli aggiornamenti all'avvio"
+          }
+        }
+      }
+    },
+    "Controlla ora" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check Now"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla ora"
+          }
+        }
+      }
+    },
     "Controllo degli elementi…" : {
       "localizations" : {
         "en" : {
@@ -2413,6 +2501,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Controllo degli elementi…"
+          }
+        }
+      }
+    },
+    "Controllo in corso…" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checking…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo in corso…"
+          }
+        }
+      }
+    },
+    "Controllo non riuscito: riprova più tardi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The check failed: try again later"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The check failed: try again later"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controllo non riuscito: riprova più tardi"
           }
         }
       }
@@ -3377,6 +3509,28 @@
         }
       }
     },
+    "Il controllo chiede a GitHub qual è l'ultima versione: non invia nulla sul tuo Mac. MacSpace non scarica né installa niente da solo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The check asks GitHub which version is the latest: it sends nothing about your Mac. MacSpace downloads and installs nothing by itself."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The check asks GitHub which version is the latest: it sends nothing about your Mac. MacSpace downloads and installs nothing by itself."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il controllo chiede a GitHub qual è l'ultima versione: non invia nulla sul tuo Mac. MacSpace non scarica né installa niente da solo."
+          }
+        }
+      }
+    },
     "Immagini disco e pacchetti che servivano per installare." : {
       "localizations" : {
         "en" : {
@@ -3813,6 +3967,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lingua del sistema"
+          }
+        }
+      }
+    },
+    "MacSpace %@ è la versione più recente" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is the latest version"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is the latest version"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ è la versione più recente"
           }
         }
       }
@@ -4917,6 +5093,28 @@
         }
       }
     },
+    "Più tardi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Later"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Più tardi"
+          }
+        }
+      }
+    },
     "Potrai ripristinarli dal Cestino del Finder." : {
       "localizations" : {
         "en" : {
@@ -5287,6 +5485,50 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ripristino"
+          }
+        }
+      }
+    },
+    "Salta questa versione" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip This Version"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Skip This Version"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salta questa versione"
+          }
+        }
+      }
+    },
+    "Scarica" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scarica"
           }
         }
       }
@@ -5939,6 +6181,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Spuntato"
+          }
+        }
+      }
+    },
+    "Stai usando la versione %@. La nuova si scarica dalla pagina di MacSpace su GitHub e si installa a mano, come la prima volta." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are using version %@. Download the new one from MacSpace’s page on GitHub and install it by hand, as you did the first time."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are using version %@. Download the new one from MacSpace’s page on GitHub and install it by hand, as you did the first time."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stai usando la versione %@. La nuova si scarica dalla pagina di MacSpace su GitHub e si installa a mano, come la prima volta."
           }
         }
       }
@@ -6776,6 +7040,28 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "È cambiato dopo l'analisi"
+          }
+        }
+      }
+    },
+    "È disponibile MacSpace %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is available"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace %@ is available"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "È disponibile MacSpace %@"
           }
         }
       }

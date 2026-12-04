@@ -8,10 +8,14 @@ struct MacSpaceApp: App {
     @State private var language = LanguageSetting(store: DefaultsLanguageStore(
         defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "com.massilp.macspace"))
 
+    /// The check for a new version (#105): one for the app, asked once at launch.
+    @State private var updates = UpdateModel.live()
+
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(safety)
+                .task { await UpdateNotice.atLaunch(updates) }
         }
         .defaultSize(width: 1100, height: 720)
         .commands {
@@ -19,10 +23,27 @@ struct MacSpaceApp: App {
             InspectorCommands()
             GoCommands()
             ScanCommands()
+            UpdateCommands(updates: updates)
         }
 
         Settings {
-            SettingsView(language: language)
+            SettingsView(language: language, updates: updates)
+        }
+    }
+}
+
+/// "MacSpace › Controlla aggiornamenti…" (#105): opens Settings, where the answer shows, and asks.
+struct UpdateCommands: Commands {
+    let updates: UpdateModel
+    @Environment(\.openSettings) private var openSettings
+
+    var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Controlla aggiornamenti…") {
+                openSettings()
+                Task { await updates.checkNow() }
+            }
+            .disabled(updates.current == nil)
         }
     }
 }
