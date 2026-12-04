@@ -28,6 +28,15 @@ they never hold file contents. The folder and its files are readable by your use
 accounts on the Mac cannot read them. Apps that run as your user can, without Full Disk Access of their
 own: such an app can already read most of your files. To remove the saved scans, delete that folder.
 
+### What MacSpace asks the network
+
+At launch, at most once a day, MacSpace asks GitHub which release is the latest
+(`api.github.com/repos/massimilianolapuma/macspace/releases/latest`) and tells you when it is newer
+than yours. The request carries no cookie and nothing about your Mac or your files; GitHub sees what
+any request shows it, your IP address. Turn the check off in Settings › Updates; «Check Now» there asks
+once by hand. MacSpace makes no other request, and it downloads and installs nothing by itself: a new
+version is installed by hand, like the first.
+
 ## Build from source
 
 ```sh
