@@ -16,8 +16,9 @@ Website: https://massimilianolapuma.github.io/macspace/
 3. Give it Full Disk Access (System Settings › Privacy & Security › Full Disk Access) to see protected
    folders; without it they are marked unreadable.
 
-Each new version repeats steps 2 and 3: the release is signed ad hoc, so macOS treats every version as
-a new app.
+A version installed by hand repeats steps 2 and 3: the release is signed ad hoc, so macOS treats every
+version as a new app. From 0.4.0 MacSpace updates itself (Settings › Updates); then only step 3 is
+repeated.
 
 ### What MacSpace keeps on your Mac
 
@@ -30,12 +31,20 @@ own: such an app can already read most of your files. To remove the saved scans,
 
 ### What MacSpace asks the network
 
-At launch, at most once a day, MacSpace asks GitHub which release is the latest
+At launch, MacSpace asks GitHub which release is the latest
 (`api.github.com/repos/massimilianolapuma/macspace/releases/latest`) and tells you when it is newer
-than yours. The request carries no cookie and nothing about your Mac or your files; GitHub sees what
-any request shows it, your IP address. Turn the check off in Settings › Updates; «Check Now» there asks
-once by hand. MacSpace makes no other request, and it downloads and installs nothing by itself: a new
-version is installed by hand, like the first.
+than yours. Once GitHub has answered, it does not ask again for a day. The request carries no cookie
+and no information about your Mac or your files; GitHub sees what any request shows it, your IP
+address. Turn the check off in Settings › Updates; «Check Now» there asks once by hand.
+
+When you choose «Update», MacSpace downloads that release's `MacSpace.zip` and its signature from
+GitHub, checks the signature against the project's update key built into the app, unpacks the
+archive, checks that it holds MacSpace in the version announced with its code intact, and puts it in
+the app's place when you relaunch. An archive that fails any check is discarded. Nothing is
+downloaded before you ask, and MacSpace makes no other request.
+
+After an update macOS still wants Full Disk Access granted again: the release is signed ad hoc, so
+every version is a new app to macOS (see [#104](https://github.com/massimilianolapuma/macspace/issues/104)).
 
 ## Build from source
 
@@ -79,8 +88,15 @@ cd MacSpaceCore && MACSPACE_BENCH=1 swift test -c release --filter startupDiskSc
 2. Tag the commit `vX.Y.Z` and run `scripts/release.sh`. It builds the Release app, signs it ad hoc
    (no developer identity is embedded), checks it is not debuggable, and writes and re-verifies
    `build/MacSpace.zip`.
-3. `gh release create vX.Y.Z build/MacSpace.zip`, not as a pre-release: the site links to
-   `releases/latest/download/MacSpace.zip`.
+3. `gh release create vX.Y.Z build/MacSpace.zip build/MacSpace.zip.sig`, not as a pre-release: the site
+   links to `releases/latest/download/MacSpace.zip`, and installed copies look for both files, under
+   exactly these names, in the release tagged `vX.Y.Z`.
+
+The signature is made with the project's update key, kept in the releaser's login Keychain
+(`scripts/update-key.swift`: `generate` once, `public` for the value in `UpdateInstaller.publicKey`,
+`export` to keep a copy off the Mac). Without the key no installed copy can be updated in place; with
+it anyone can sign an update that every installed copy accepts. The GitHub account and repository
+names must not change either: installed copies ask for releases by that name.
 
 ## License
 

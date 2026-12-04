@@ -5,7 +5,7 @@
 # developer's Apple ID in every zip). The cost: the app is not notarized, so macOS asks once per
 # version to "Open Anyway", and Full Disk Access must be granted again after each update.
 #
-# Usage: scripts/release.sh            → build/MacSpace.zip (run on the commit tagged vX.Y.Z)
+# Usage: scripts/release.sh            → build/MacSpace.zip and build/MacSpace.zip.sig (run on the commit tagged vX.Y.Z)
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -63,3 +63,16 @@ verify "$check/MacSpace.app"
 
 echo "ok: $zip (ad hoc, hardened runtime, not debuggable)"
 shasum -a 256 "$zip"
+
+# The in-app update (#104) installs only an archive signed with the project's update key, whose
+# public half is in the app. Signed here from the login Keychain (scripts/update-key.swift).
+public=$(sed -n 's/^ *static let publicKey = "\(.*\)"$/\1/p' App/MacSpace/UpdateInstaller.swift)
+if [[ -z "$public" ]]; then
+    echo "warning: the app holds no update key: this release cannot update itself, and no signature is written" >&2
+else
+    [[ "$(swift scripts/update-key.swift public)" == "$public" ]] \
+        || fail "the Keychain's update key is not the one in the app (UpdateInstaller.publicKey)"
+    swift scripts/update-key.swift sign "$zip" > "$zip.sig"
+    swift scripts/update-key.swift verify "$zip" "$zip.sig" "$public" >/dev/null || fail "the signature just written does not verify"
+    echo "ok: $zip.sig (update signature)"
+fi
