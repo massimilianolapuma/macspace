@@ -434,7 +434,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1–2 years ago"
+            "value" : "1–2 Years Ago"
           }
         },
         "it" : {
@@ -938,7 +938,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open in the processes %@"
+            "value" : "In use by the processes %@"
           }
         },
         "it" : {
@@ -954,7 +954,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open in the process %@"
+            "value" : "In use by the process %@"
           }
         },
         "it" : {
@@ -1178,7 +1178,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Launch item for a program that was not found: check before removing it"
+            "value" : "Launch item for a program that was not found: review before removing it"
           }
         },
         "it" : {
@@ -1386,7 +1386,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Folder inside the Library: check first"
+            "value" : "Folder inside the Library: review first"
           }
         },
         "it" : {
@@ -1434,7 +1434,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search"
+            "value" : "Find"
           }
         },
         "it" : {
@@ -1450,7 +1450,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search Again"
+            "value" : "Find Again"
           }
         },
         "it" : {
@@ -1610,7 +1610,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contains files open in the processes %@"
+            "value" : "Contains files in use by the processes %@"
           }
         },
         "it" : {
@@ -1626,7 +1626,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Contains files open in the process %@"
+            "value" : "Contains files in use by the process %@"
           }
         },
         "it" : {
@@ -1802,7 +1802,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Check First"
+            "value" : "Review First"
           }
         },
         "it" : {
@@ -2482,7 +2482,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In This Session"
+            "value" : "In this session"
           }
         },
         "it" : {
@@ -3074,7 +3074,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing to Move"
+            "value" : "Nothing to move"
           }
         },
         "it" : {
@@ -3362,7 +3362,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Over 2 years"
+            "value" : "Over 2 Years"
           }
         },
         "it" : {
@@ -3826,7 +3826,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Looks like a leftover, but %@ from the same developer is installed: check first"
+            "value" : "Looks like a leftover, but %@ from the same developer is installed: review first"
           }
         },
         "it" : {
@@ -3842,7 +3842,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Looks like a leftover, but an app from the same developer is installed: check first"
+            "value" : "Looks like a leftover, but an app from the same developer is installed: review first"
           }
         },
         "it" : {
@@ -3874,7 +3874,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Full Disk Access Is Needed"
+            "value" : "Full Disk Access is needed"
           }
         },
         "it" : {
@@ -4245,6 +4245,23 @@
         }
       }
     },
+    "suggestion.installers.title" : {
+      "comment" : "The title of the installers group in Suggerimenti: several files, a heading.",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Installer Files"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "File d'installazione"
+          }
+        }
+      }
+    },
     "Suggerimenti" : {
       "localizations" : {
         "en" : {
@@ -4490,7 +4507,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last 6 months"
+            "value" : "Past 6 Months"
           }
         },
         "it" : {
@@ -4506,7 +4523,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last year"
+            "value" : "Past Year"
           }
         },
         "it" : {
@@ -4522,7 +4539,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Last month"
+            "value" : "Past Month"
           }
         },
         "it" : {
@@ -4682,7 +4699,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unsaved versions of documents: check first"
+            "value" : "Unsaved versions of documents: review first"
           }
         },
         "it" : {
@@ -4810,7 +4827,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It changed since the scan"
+            "value" : "It has changed since the scan"
           }
         },
         "it" : {
