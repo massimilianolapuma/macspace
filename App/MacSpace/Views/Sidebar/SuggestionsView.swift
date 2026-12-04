@@ -343,7 +343,8 @@ extension SuggestionKind {
         switch self {
         case .leftovers: "Avanzi di app disinstallate"
         case .caches: "Cache rigenerabili"
-        case .installers: "File d'installazione"
+        // Its own key: the same Italian words are a verdict on one file elsewhere ("Installer file").
+        case .installers: LocalizedStringResource("suggestion.installers.title", defaultValue: "File d'installazione")
         case .cloudCopies: "Copie locali di file nel cloud"
         }
     }

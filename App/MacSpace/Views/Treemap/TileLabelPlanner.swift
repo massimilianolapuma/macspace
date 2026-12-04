@@ -170,7 +170,7 @@ final class TileLabelPlanner {
         if let rect = canvas.drawn(Self.settledRect(item)) {
             let locked = Self.isLocked(item.tile, mode: mode)
             let room = rect.width - 2 * Self.padding - (locked ? Self.lockRoom : 0)
-            let name = item.tile.name.uppercased(with: Locale(identifier: "it_IT"))
+            let name = item.tile.name.uppercased(with: Formatters.locale)
             let size = fitter.fitted(Formatters.bytes(item.tile.size), width: room, line: .headerSize, in: context)
             // The size stays only while the name keeps a useful width beside it.
             if let size, room - size.width - Self.headerSpacing >= Self.headerNameMinWidth,

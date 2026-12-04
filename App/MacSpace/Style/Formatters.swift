@@ -1,19 +1,20 @@
 import Foundation
 import MacSpaceCore
 
-/// Number, size and date formatting for the UI, in Italian.
+/// Number, size and date formatting for the UI, in the user's language and region (#100): the
+/// current locale has the language the app runs in (Italian or English) and the region's formats.
 enum Formatters {
-    private static let locale = Locale(identifier: "it_IT")
+    static let locale = Locale.autoupdatingCurrent
 
     /// Sizes as Finder shows them, with fixed decimals per unit (`ByteFormat`).
-    static func bytes(_ value: UInt64) -> String { ByteFormat.string(value, locale: locale) }
+    static func bytes(_ value: UInt64, locale: Locale = Formatters.locale) -> String { ByteFormat.string(value, locale: locale) }
 
-    static func count(_ value: Int) -> String {
+    static func count(_ value: Int, locale: Locale = Formatters.locale) -> String {
         value.formatted(.number.locale(locale))
     }
 
     /// `part` as a whole percentage of `total` ("12%").
-    static func percent(_ part: UInt64, of total: UInt64) -> String {
+    static func percent(_ part: UInt64, of total: UInt64, locale: Locale = Formatters.locale) -> String {
         guard total > 0 else { return "" }
         let ratio = Double(part) / Double(total)
         if part > 0, ratio < 0.005 { return "<1%" }
@@ -21,7 +22,7 @@ enum Formatters {
     }
 
     /// An estimated last use (seconds since 1970) as a date ("12 mar 2025"); "Sconosciuto" for 0.
-    static func lastUsedDate(_ timestamp: UInt32) -> String {
+    static func lastUsedDate(_ timestamp: UInt32, locale: Locale = Formatters.locale) -> String {
         guard timestamp != 0 else { return String(localized: "Sconosciuto") }
         return Date(timeIntervalSince1970: TimeInterval(timestamp))
             .formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(locale))
