@@ -45,8 +45,9 @@ struct TrashConfirmationSheet: View {
     @State private var candidates: [TrashCandidate]?
     /// Rows the store no longer allows (now protected, gone): shown, dimmed, never moved.
     @State private var withdrawn: [NodeID: String] = [:]
-    /// Refreshes of the rows running now; the move waits for them.
-    @State private var refreshing = 0
+    /// The checks running again now (a refresh of the rows, the preview): the move waits for them,
+    /// and once they have run for `SlowWorkNotice.defaultDelay` the status says so (#84).
+    @State private var recheck = SlowWorkNotice()
     /// Rows whose verdict changed while the sheet was open.
     @State private var updated: Set<NodeID> = []
     /// What `ScanStore.trash` would skip now (`ScanModel.trashPreview`), read when the sheet opens
@@ -108,7 +109,10 @@ struct TrashConfirmationSheet: View {
             guard work == nil else { return }
             work = Task { await prepare() }
         }
-        .onDisappear { work?.cancel() }
+        .onDisappear {
+            work?.cancel()
+            recheck.cancel()
+        }
         .task(id: moving) {
             guard moving else { movingSlowly = false; return }
             try? await Task.sleep(for: Self.slowMoveDelay)
@@ -229,18 +233,27 @@ struct TrashConfirmationSheet: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Why the move button waits, or what is happening: a spinner or a warning, in words.
+    /// Why the move button waits, or what is happening: a spinner or a warning, in words. Which
+    /// line is `TrashSheetStatus.current`'s to say.
     @ViewBuilder
     private var status: some View {
-        if moving, movingSlowly {
+        let reason = model.trashUnavailableReason
+        switch TrashSheetStatus.current(moving: moving, movingSlowly: movingSlowly, recheckShown: recheck.isShown,
+                                        titleSaysChecking: preview == .running, changedBeforeMove: changedBeforeMove,
+                                        unavailableShown: unavailableShown && reason != nil) {
+        case .movingSlowly:
             statusLine("Verifica dei contenuti e spostamento…", warning: false, spinner: true)
-        } else if moving {
+        case .moving:
             statusLine("Spostamento nel Cestino…", warning: false, spinner: true)
-        } else if changedBeforeMove {
+        case .rechecking:
+            // The title's words for the first run; here the last result stays on screen meanwhile.
+            // Never over the warning below: that one stays up, and the button waits under it.
+            statusLine("Controllo degli elementi…", warning: false, spinner: true)
+        case .changed:
             statusLine("La situazione è cambiata: controlla di nuovo l'elenco", warning: true, spinner: false)
-        } else if unavailableShown, let reason = model.trashUnavailableReason {
-            statusLine(reason, warning: false, spinner: true)
-        } else {
+        case .unavailable:
+            if let reason { statusLine(reason, warning: false, spinner: true) }
+        case .checks:
             switch preview {
             case .running: EmptyView()  // said in the title
             case .incomplete: statusLine("Impossibile verificare i file aperti", warning: true, spinner: false)
@@ -328,7 +341,7 @@ struct TrashConfirmationSheet: View {
     /// Only once the preview is in (the open files read in full), with something left to move, the Trash available
     /// and no move running.
     private func canMove(_ included: [TrashCandidate]) -> Bool {
-        guard !moving, refreshing == 0, !included.isEmpty, model.trashUnavailableReason == nil, !model.isTrashing else {
+        guard !moving, !recheck.isRunning, !included.isEmpty, model.trashUnavailableReason == nil, !model.isTrashing else {
             return false
         }
         if case .done = preview { return true }
@@ -381,23 +394,23 @@ struct TrashConfirmationSheet: View {
     /// verdict or availability changed.
     private func refreshRows() async -> Bool {
         guard let shown = candidates else { return false }
-        refreshing += 1
-        defer { refreshing -= 1 }
-        let current = await model.trashVerdicts(shown.map(\.id))
-        guard generation == model.storeGeneration else { return false }
-        let changed = apply(current)
-        await runPreview(shown.map(\.id))
-        return changed
+        return await recheck.during {
+            let current = await model.trashVerdicts(shown.map(\.id))
+            guard generation == model.storeGeneration else { return false }
+            let changed = apply(current)
+            await runPreview(shown.map(\.id))
+            return changed
+        }
     }
 
     /// Runs the preview for `ids` again. The last result stays on screen meanwhile (no title or row
     /// flashing at each environment update, #22) and the move button waits for the new one.
     private func runPreview(_ ids: [NodeID]) async {
-        refreshing += 1
-        defer { refreshing -= 1 }
-        previewRun += 1
-        let run = previewRun
-        show(await model.trashPreview(ids, keeping: keeping), run: run)
+        await recheck.during {
+            previewRun += 1
+            let run = previewRun
+            show(await model.trashPreview(ids, keeping: keeping), run: run)
+        }
     }
 
     /// Puts preview `run`'s result on screen, unless a later preview started, the store changed or
@@ -478,9 +491,7 @@ struct TrashConfirmationSheet: View {
         moving = true
         changedBeforeMove = false
         Task {
-            refreshing += 1
-            let current = await model.trashVerdicts(rows.map(\.id))
-            refreshing -= 1
+            let current = await recheck.during { await model.trashVerdicts(rows.map(\.id)) }
             guard generation == model.storeGeneration else {
                 moving = false
                 return

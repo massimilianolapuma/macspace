@@ -34,9 +34,59 @@ extension ScanModel {
         Task { await open(paths: paths, clicked: clicked, request: request) }
     }
 
+    // What a row or a chart element previews. Its context menu and its VoiceOver action both call
+    // these, so both hand the panel the same files (#84).
+
+    /// "Anteprima" on a chart element or a largest-items row: the selection when `node` is in it
+    /// with others (`menuTargets`), showing `node`; else `node` alone.
+    func preview(node: NodeID) {
+        preview(menuTargets(for: node), clicked: node)
+    }
+
+    /// "Anteprima" on a suggestion row: the files of its section that can be previewed, showing
+    /// `item`'s.
+    func preview(_ item: SuggestionItem, in section: [SuggestionItem]) {
+        preview(paths: section.filter { $0.preview == .available }.map(\.path), clicked: item.path)
+    }
+
+    /// "Anteprima" on a duplicate copy row: the copies of its group (files on this Mac: the
+    /// search skips cloud-only ones), showing `copy`.
+    func preview(_ copy: DuplicateCopy, in group: DuplicateGroup) {
+        preview(paths: group.copies.map(\.path), clicked: copy.path)
+    }
+
     /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
     func previewSelection() {
         preview(selection.sorted(), clicked: nil)
+    }
+
+    /// After a move to the Trash (#84): an open panel goes on without the files that went, `moved`
+    /// in `store` and whatever was below them, as `PreviewRules.panelItems(shown:items:afterMoving:)`
+    /// says: it never shows a file now in the Trash and keeps the user's place (the next file when
+    /// the one it showed went, closed when none is left).
+    ///
+    /// The panel's state is read once, after the paths are looked up. Not covered: what that rule
+    /// does not match (a path spelled another way, a link to a moved file), and an "Anteprima"
+    /// still checking the disk when the move ends, which opens on what it found there.
+    func dropFromPreview(_ moved: [NodeID], in store: ScanStore) async {
+        guard previewShown != nil, !moved.isEmpty else { return }
+        var paths: [String] = []
+        for id in moved {
+            if let path = await store.path(of: id) { paths.append(path) }
+        }
+        // Read now, in one go: the panel's arrows may have moved it meanwhile.
+        guard let shown = previewShown else { return }
+        func path(_ url: URL) -> String { url.path(percentEncoded: false) }
+        guard let next = PreviewRules.panelItems(shown: path(shown), items: previewItems.map(path), afterMoving: paths)
+        else {
+            previewShown = nil
+            return
+        }
+        guard next.items.count != previewItems.count else { return }
+        let left = Set(next.items)
+        // The items first: the file shown must be among them when the panel looks it up.
+        previewItems = previewItems.filter { left.contains(path($0)) }
+        if next.shown != path(shown) { previewShown = previewItems.first { path($0) == next.shown } }
     }
 
     /// Opens the panel on the files of `paths` still on this Mac (not gone, not evicted to the cloud

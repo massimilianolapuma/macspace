@@ -12,6 +12,9 @@ struct LocalCopySheet: View {
     let dismiss: () -> Void
     @State private var running = false
     @State private var outcome: EvictOutcome?
+    /// Why the last try removed nothing: the model was busy and refused (#84). Shown above the
+    /// buttons of the confirmation, which stays up for another try.
+    @State private var refusal: LocalCopyRefusal?
     @Environment(\.colorScheme) private var scheme
 
     private var iCloud: [LocalCopy] { copies.filter(\.isICloud) }
@@ -66,6 +69,8 @@ struct LocalCopySheet: View {
             }
         }
         .frame(maxHeight: 360)
+        // Nothing was tried: the confirmation stays, so trying again is one click.
+        if let refusal { note(refusal.text) }
         HStack {
             if running {
                 ProgressView().controlSize(.small)
@@ -76,9 +81,16 @@ struct LocalCopySheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(running)
             Button("Rimuovi copia locale") {
+                // The last try's reason goes with the new try.
+                refusal = nil
                 running = true
                 Task {
-                    outcome = await model.evictLocalCopies(iCloud) ?? EvictOutcome()
+                    switch await model.evictLocalCopies(iCloud) {
+                    case let .success(done):
+                        outcome = done
+                    case let .failure(why):
+                        refusal = why
+                    }
                     running = false
                 }
             }

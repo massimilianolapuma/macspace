@@ -25,22 +25,46 @@ extension ScanModel {
     }
 
     /// Removes the local copy of the iCloud items among `copies`, then refreshes the views, the
-    /// selection and the suggestions (the tree was updated in place). Refused while a move runs or
-    /// while the Trash is unavailable: nothing happens then.
-    func evictLocalCopies(_ copies: [LocalCopy]) async -> EvictOutcome? {
-        guard let store, trashUnavailableReason == nil, !isTrashing else { return nil }
+    /// selection and the suggestions (the tree was updated in place). Refused, with why (#84), while
+    /// the Trash is unavailable or another action runs: nothing happens then.
+    func evictLocalCopies(_ copies: [LocalCopy]) async -> Result<EvictOutcome, LocalCopyRefusal> {
+        // Without a scan there is nothing to remove, and nothing to wait for.
+        guard let store else { return .success(EvictOutcome()) }
+        if trashUnavailableReason != nil {
+            return .failure(waitsForScan ? .scanInProgress : .appsAnalysisInProgress)
+        }
+        guard !isTrashing else { return .failure(.otherActionRunning) }
         isTrashing = true
         defer { isTrashing = false }
         let outcome = await store.evictLocalCopies(Set(copies.map(\.node)), actions: dependencies.diskActions,
                                                    cloud: SystemCloudStatus(),
                                                    // MacSpace's own descriptors never hold an item back.
                                                    openFiles: { OpenFileSet.current(excludingOwnProcess: true) })
-        guard store === self.store, !outcome.evicted.isEmpty else { return outcome }
+        guard store === self.store, !outcome.evicted.isEmpty else { return .success(outcome) }
         await refreshViews()
         changeSelection { $0 }
         await selectionWork?.value
         await refreshSuggestions()
-        return outcome
+        return .success(outcome)
+    }
+}
+
+/// Why `ScanModel.evictLocalCopies` removed nothing without asking the store: the model was busy.
+enum LocalCopyRefusal: Error, Equatable, Sendable {
+    /// A scan or a refresh was running, or its end had not landed.
+    case scanInProgress
+    /// The apps index was not ready, or a new environment was being applied.
+    case appsAnalysisInProgress
+    /// A move to the Trash, or another removal of local copies, was running.
+    case otherActionRunning
+
+    /// Why, in words: for the two reasons the Trash also refuses for, as the Trash says them.
+    var text: String {
+        switch self {
+        case .scanInProgress: TrashSkip.scanInProgress.text
+        case .appsAnalysisInProgress: TrashSkip.appsAnalysisInProgress.text
+        case .otherActionRunning: String(localized: "Un'altra operazione è in corso: riprova tra poco")
+        }
     }
 }
 
