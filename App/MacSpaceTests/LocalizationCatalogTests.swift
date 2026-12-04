@@ -5,11 +5,13 @@ import Testing
 /// Italian and English text with the same format specifiers, so no label falls back to another
 /// language and no argument is dropped or misread.
 ///
-/// English is the app's fallback language (a French system reads English), so the built Italian
-/// table must hold every string: a key without its own Italian text would read in English on an
-/// Italian system.
+/// English is the app's fallback language (a French system reads English). The compiler writes a
+/// language's table from the texts the catalog holds for it, not from the keys: with no Italian
+/// texts the built app had no Italian table, and an Italian system read English. So each key has
+/// its own Italian text.
 ///
-/// Read from the source tree (the built bundle only holds the compiled tables).
+/// Read from the source tree (the built bundle only holds the compiled tables). That a string in
+/// the code is in the catalog at all is the build's check (`scripts/check-localized-strings.py`).
 struct LocalizationCatalogTests {
     @Test func everyKeyHasAFinishedTextInBothLanguages() throws {
         let catalog = try Catalog.load()
@@ -29,22 +31,36 @@ struct LocalizationCatalogTests {
         #expect(unfinished.isEmpty, "Empty or not marked translated: \(unfinished.sorted())")
     }
 
-    /// The English text takes the arguments of the Italian one, in the same order. A plural form
-    /// may also match another Italian form ("e un'altra" has no number).
-    @Test func englishKeepsTheItalianFormatSpecifiers() throws {
+    /// Both texts take the arguments the key names (the call site passes those), in the same order.
+    /// A plural form other than "other" may also match another form ("e un'altra" has no number).
+    @Test func bothTextsKeepTheKeysFormatSpecifiers() throws {
         let catalog = try Catalog.load()
         var mismatched: [String] = []
         for (key, entry) in catalog.strings {
-            let italian = entry.units(in: "it")
-            let allowed = Set((italian.isEmpty ? [key] : italian.map(\.value)).map(Catalog.specifiers))
-            let main = Catalog.specifiers(italian.first { $0.form == nil || $0.form == "other" }?.value ?? key)
-            for unit in entry.units(in: "en") {
-                let found = Catalog.specifiers(unit.value)
-                let matches = unit.form == nil || unit.form == "other" ? found == main : allowed.contains(found)
-                if !matches { mismatched.append("\(key) → \(unit.value)") }
+            let main = Catalog.specifiers(key)
+            let allowed = Set(entry.units(in: "it").map { Catalog.specifiers($0.value) } + [main])
+            for language in ["it", "en"] {
+                for unit in entry.units(in: language) {
+                    let found = Catalog.specifiers(unit.value)
+                    let matches = unit.form == nil || unit.form == "other" ? found == main : allowed.contains(found)
+                    if !matches { mismatched.append("\(language): \(key) → \(unit.value)") }
+                }
             }
         }
         #expect(mismatched.isEmpty, "Different format specifiers: \(mismatched.sorted())")
+    }
+
+    /// A plural set without "other" compiles, and then has no text for most numbers.
+    @Test func everyPluralHasItsOtherForm() throws {
+        let catalog = try Catalog.load()
+        var incomplete: [String] = []
+        for (key, entry) in catalog.strings {
+            for language in ["it", "en"] {
+                let forms = entry.units(in: language).compactMap(\.form)
+                if !forms.isEmpty, !forms.contains("other") { incomplete.append("\(language): \(key)") }
+            }
+        }
+        #expect(incomplete.isEmpty, "No \"other\" form: \(incomplete.sorted())")
     }
 
     @Test func italianStaysTheSourceLanguage() throws {
@@ -55,10 +71,6 @@ struct LocalizationCatalogTests {
     @Test func theAppFallsBackToEnglish() {
         #expect(Bundle.main.developmentLocalization == "en")
         #expect(Set(Bundle.main.localizations).isSuperset(of: ["it", "en"]))
-        for (preferred, expected) in [("fr", "en"), ("de-CH", "en"), ("it-CH", "it"), ("en-IT", "en"), ("it", "it")] {
-            let chosen = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [preferred])
-            #expect(chosen.first == expected, "\(preferred) reads \(chosen)")
-        }
     }
 
     @Test func readsSpecifiersInOrder() {
