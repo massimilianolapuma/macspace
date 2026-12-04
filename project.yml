@@ -13,6 +13,12 @@ targets:
       - App/MacSpace
     dependencies:
       - package: MacSpaceCore
+    # The catalog is edited by hand: the build fails on a string that is in the code and not in
+    # the catalog, or the other way round (#100).
+    postCompileScripts:
+      - name: Check localized strings
+        script: /usr/bin/python3 "$SRCROOT/scripts/check-localized-strings.py"
+        basedOnDependencyAnalysis: false
     configFiles:
       Debug: Local.xcconfig
       Release: Local.xcconfig
@@ -28,8 +34,8 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/MacSpace/MacSpace.entitlements
         SWIFT_VERSION: 6.0
         # The fallback language (#100): a system in neither Italian nor English gets the English
-        # text. The catalog's source language stays Italian (`developmentLanguage` above), so each
-        # key carries its Italian text too: nothing is left to the key fallback.
+        # text. The catalog's source language stays Italian (`developmentLanguage` above) and each
+        # key carries its Italian text: the Italian table is built from those, not from the keys.
         DEVELOPMENT_LANGUAGE: en
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_EMIT_LOC_STRINGS: YES
