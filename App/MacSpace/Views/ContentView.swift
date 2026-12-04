@@ -728,14 +728,15 @@ struct WaitSlot: View {
 }
 
 /// "Anteprima" (#52): the standard Quick Look panel, its arrows moving between the items, and
-/// "Archivio › Anteprima" published while the selection is not empty and `enabled`.
+/// "Archivio › Anteprima" published while it has something to go by (`ScanModel.previewTargets`:
+/// the selection, with a ⌘-click a moment ago already counted) and `enabled`.
 private struct QuickLookPanel: ViewModifier {
     @Bindable var model: ScanModel
     let enabled: Bool
 
     func body(content: Content) -> some View {
         content
-            .focusedSceneValue(\.preview, enabled && !model.selection.isEmpty ? PreviewAction(model: model) : nil)
+            .focusedSceneValue(\.preview, enabled && !model.previewTargets.isEmpty ? PreviewAction(model: model) : nil)
             .quickLookPreview($model.previewShown, in: model.previewItems)
     }
 }

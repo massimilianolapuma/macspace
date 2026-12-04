@@ -34,7 +34,14 @@ extension ScanModel {
     /// for deeper chart elements, the folders on screen above it (`segmentParents`/`tileParents`,
     /// kept with the chart elements, so this costs a walk up, not a map per call).
     func isInsideSelection(_ node: NodeID) -> Bool {
-        guard !selection.isEmpty, !selection.contains(node) else { return false }
+        !selection.contains(node) && isBelowSelectedFolder(node, in: selection)
+    }
+
+    /// Whether a folder of `selection` is above `node`, an element of the chart or a row of the
+    /// list: on the breadcrumb or among the folders the chart draws above it. `selection` may be
+    /// the one the menus read (`menuSelection`), where `node` itself may be asked for too.
+    func isBelowSelectedFolder(_ node: NodeID, in selection: Set<NodeID>) -> Bool {
+        guard !selection.isEmpty else { return false }
         if breadcrumb.contains(where: { selection.contains($0.id) }) { return true }
         let parents = switch shownChart {
         case .sunburst: segmentParents
@@ -57,12 +64,22 @@ extension ScanModel {
 
     /// Applies `change` to the selection once every earlier change has landed, and keeps what the
     /// store allows of the result. Changes made for an earlier scan's store are dropped.
+    /// Until it lands, `selectionOnItsWay` holds the selection `change` asks for, so a menu opened
+    /// right after a ⌘-click already counts the element clicked (#83).
     @discardableResult
     func changeSelection(_ change: @escaping (Set<NodeID>) -> Set<NodeID>) -> Task<Bool, Never> {
         let previous = selectionWork
         let store = self.store
+        let asked = change(menuSelection)
+        // Not for a change that asks for what is there (a refresh judging the selection again).
+        if asked != menuSelection { selectionOnItsWay = asked }
+        selectionChanges += 1
+        let number = selectionChanges
         let task = Task { () -> Bool in
             await previous?.value
+            // The latest change has landed, or was dropped: the selection itself says it all, in
+            // the same turn as it is set.
+            defer { if number == selectionChanges, selectionOnItsWay != nil { selectionOnItsWay = nil } }
             guard let store, store === self.store else { return false }
             let before = selection
             let resolved = await store.resolveSelection(change(before))
@@ -114,6 +131,14 @@ extension ScanModel {
     /// has landed.
     func requestTrashOfSelection() {
         requestTrash { $0 }
+    }
+
+    /// "Sposta nel Cestino…" in a menu opened on `node`: the selection when `node` is in it with
+    /// others, else `node` alone (`ItemMenuRules.targets`), decided on the selection as the store
+    /// answered it, once every pending change has landed. Never on the one the menus read: a
+    /// ⌘-click the store refuses or folds into a folder must not widen what the sheet opens on (#83).
+    func requestTrash(menuOn node: NodeID) {
+        requestTrash { Set(ItemMenuRules.targets(clicked: node, selection: $0)) }
     }
 
     /// Waits for pending selection changes, then sets `pendingTrash` to what the store allows of

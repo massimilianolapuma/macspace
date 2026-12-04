@@ -55,10 +55,14 @@ extension ScanModel {
         preview(paths: group.copies.map(\.path), clicked: copy.path)
     }
 
-    /// "Archivio › Anteprima" (⌘Y): the selection's previewable items.
+    /// "Archivio › Anteprima" (⌘Y): the previewable items of `previewTargets`.
     func previewSelection() {
-        preview(selection.sorted(), clicked: nil)
+        preview(previewTargets, clicked: nil)
     }
+
+    /// What "Archivio › Anteprima" goes by, and is there for while not empty: the selection as the
+    /// menus read it (`menuSelection`), so ⌘Y right after a ⌘-click counts the element clicked (#83).
+    var previewTargets: [NodeID] { menuSelection.sorted() }
 
     /// After a move to the Trash (#84): an open panel goes on without the files that went, `moved`
     /// in `store` and whatever was below them, as `PreviewRules.panelItems(shown:items:afterMoving:)`

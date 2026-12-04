@@ -71,7 +71,8 @@ struct CenterContextMenu: View {
 
 /// A chart element or a largest-items row. "Mostra nel Finder", "Copia percorso", "Sposta nel
 /// Cestino…" and "Rimuovi solo la copia locale…" (#54, only where it can act) act on the selection
-/// when `node` is selected with others; the rest on `node`.
+/// when `node` is selected with others; the rest on `node`. The selection is the one the menus
+/// read (`ScanModel.menuSelection`): a ⌘-click a moment ago already counts.
 struct NodeContextMenu: View {
     let model: ScanModel
     let node: NodeID
@@ -100,16 +101,19 @@ struct NodeContextMenu: View {
                 acted()
             }
         }
+        // As the click will find it: with a ⌘-click a moment ago already counted (#83).
+        let select = model.selectItem(for: node)
         Button {
             ChartSelection.toggle(node, in: model)
             acted()
         } label: {
-            model.selection.contains(node) ? Text("Deseleziona") : Text("Seleziona")
+            select.deselects ? Text("Deseleziona") : Text("Seleziona")
         }
-        .disabled(!model.isSelectable(node) || model.isInsideSelection(node))
+        .disabled(!select.enabled)
         Divider()
         Button("Sposta nel Cestino…") {
-            if targets.count == 1 { model.requestTrash([node]) } else { model.requestTrashOfSelection() }
+            // Its scope is decided on the selection the store answers, not on `targets` (#83).
+            model.requestTrash(menuOn: node)
             acted()
         }
         .disabled(model.trashUnavailableReason != nil

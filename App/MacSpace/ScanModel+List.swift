@@ -10,11 +10,30 @@ extension ScanModel {
     /// While a scan runs, the expanded list follows the tree at most this often.
     static let listReloadInterval: Duration = .seconds(2)
     /// How long the rows a clicked "altri" stood for stay lit.
-    static let mergedFlash: Duration = .seconds(2.5)
+    static let mergedFlashTime: Duration = .seconds(2.5)
 
     /// The list's rows: every child loaded so far when expanded (the largest few until the first
     /// page lands), else the largest few.
     var shownRows: [NodeRow] { listExpanded && !listRows.isEmpty ? listRows : biggest }
+
+    /// The rows lit for a moment: those a clicked "altri" stood for (`MergedFlash.lit`).
+    var litRows: Set<NodeID> { mergedFlash.lit(in: shownRows) }
+
+    /// Whether `biggest` and `biggestTotal` are those of `center`. After a navigation they stay
+    /// those of the folder it left until the new folder's views land (`breadcrumb` lands with them).
+    private var listIsOfCenter: Bool { breadcrumb.last?.id == center }
+
+    /// The pointer came over the list's row of `node`, or left it: its first-level element in the
+    /// chart is hovered with it, and the chart spotlights it (`listFocus`).
+    func hoverListRow(_ node: NodeID, _ inside: Bool) {
+        if inside {
+            hoverFirstLevel(node)
+            listFocus = node
+        } else {
+            if hoveredNode == node { hoverFirstLevel(nil) }
+            if listFocus == node { listFocus = nil }
+        }
+    }
 
     /// Whether there are more children than the list shows unexpanded.
     var canExpandList: Bool { biggestTotal > Self.biggestLimit }
@@ -50,33 +69,56 @@ extension ScanModel {
         send(list.reload(page: Self.listPage), to: store)
     }
 
-    /// Forgets the expanded list: a new folder, a new scan, or "Mostra meno".
+    /// Forgets the expanded list and what a clicked "altri" asked of it: a new folder, a new scan,
+    /// or "Mostra meno".
     func resetList() {
+        showLargestFew()
+        pendingMerged = nil
+        if mergedFlash.first != nil { mergedFlash.stop() }
+        if listScrollTarget != nil { listScrollTarget = nil }
+    }
+
+    /// The views of `center` landed (`biggest`, `biggestTotal`). A folder with no more children
+    /// than the list shows anyway has nothing to expand: a list expanded on it (children went to
+    /// the Trash, or a clicked "altri" opened it before its count was known) is no longer
+    /// expanded, so no state is left behind the foot that goes (#83). Its rows are all still
+    /// shown, so what a clicked "altri" lit or is about to light stays.
+    func listViewsLanded() {
+        guard listExpanded, !canExpandList else { return }
+        showLargestFew()
+        revealPendingMerged()
+    }
+
+    /// Back to the largest few: the pages loaded are dropped.
+    private func showLargestFew() {
         if listExpanded { listExpanded = false }
         if !listRows.isEmpty { listRows = [] }
         list = ExpandedList()
         listVerdicts = [:]
         listLocalCopies = []
         listReloadedAt = nil
-        pendingMerged = nil
         if let intent = listIntent {
             listIntent = nil
             abandonUserIntent(intent)
         }
-        if mergedFrom != nil { mergedFrom = nil }
-        if listScrollTarget != nil { listScrollTarget = nil }
+        // A row past the largest few goes without the pointer leaving it: it sends no hover exit,
+        // so its hover and its spotlight in the chart end here (#83).
+        if let listFocus, !biggest.contains(where: { $0.id == listFocus }) { hoverListRow(listFocus, false) }
     }
 
     /// A click on "altri" under `parent`, where the chart drew `drawnSiblings` of its children: the
     /// merged ones are the rest of the list from there (the layouts merge the tail of the list's
-    /// order). Opens `parent` if it is not the folder shown, expands the list through them,
-    /// scrolls to the first and lights them up for a moment; shows the inspector.
+    /// order). Opens `parent` if it is not the folder shown, expands the list through them when
+    /// it does not show them already, scrolls to the first and lights them up for a moment; shows
+    /// the inspector.
     func showMerged(parent: NodeID, drawnSiblings: Int) {
         guard store != nil else { return }
         inspectorRequest += 1
         if parent != center { drill(into: parent) } else { beginNavigation() }
         pendingMerged = drawnSiblings
-        expandList(through: drawnSiblings)
+        // A folder the list shows whole needs no more rows. One just opened says how many
+        // children it has when its views land (`listViewsLanded`): its rows are asked for meanwhile.
+        if !listIsOfCenter || canExpandList { expandList(through: drawnSiblings) }
         revealPendingMerged()
     }
 
@@ -126,16 +168,23 @@ extension ScanModel {
         if copies != localCopyIDs { localCopyIDs = copies }
     }
 
-    /// Scrolls to and lights the rows a clicked "altri" stood for, once they are loaded.
+    /// Scrolls to and lights the rows a clicked "altri" stood for, once they are loaded: the
+    /// expanded list's pages, or the largest few when they are all the folder has.
     private func revealPendingMerged() {
-        guard let first = pendingMerged, first < listRows.count else { return }
+        guard let first = pendingMerged else { return }
+        let rows = listExpanded ? listRows : biggest
+        guard first < rows.count else {
+            // Expanded: its page is on its way. Else there is nothing to wait for.
+            if !listExpanded { pendingMerged = nil }
+            return
+        }
         pendingMerged = nil
-        mergedFrom = first
-        listScrollTarget = listRows[first].id
-        let center = self.center
-        Task {
-            try? await Task.sleep(for: Self.mergedFlash)
-            if mergedFrom == first, center == self.center { mergedFrom = nil }
+        let flash = mergedFlash.start(from: first)
+        listScrollTarget = rows[first].id
+        dependencies.pause(Self.mergedFlashTime) { [self] in
+            // Only this flash: one started since, even on the same "altri", runs its full time (#83).
+            var ending = mergedFlash
+            if ending.end(flash) { mergedFlash = ending }
         }
     }
 }
