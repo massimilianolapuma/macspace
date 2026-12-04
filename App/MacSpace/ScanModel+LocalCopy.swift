@@ -7,8 +7,15 @@ extension ScanModel {
     /// Whether the item menu offers "Rimuovi solo la copia locale…" on `node` (#54): with others
     /// selected it acts on the selection, so whether the selection holds such an item; else
     /// whether `node` is one.
+    ///
+    /// `selectionHasLocalCopies` is of the selection as the store last answered it. While a
+    /// change is on its way (a ⌘-click a moment ago, #83) the element clicked is not counted in
+    /// it yet, so one of the menu's targets known to be such an item is enough; the sheet asks
+    /// the store again anyway.
     func canRemoveLocalCopy(of node: NodeID) -> Bool {
-        menuTargets(for: node).count > 1 ? selectionHasLocalCopies : localCopyIDs.contains(node)
+        let targets = menuTargets(for: node)
+        guard targets.count > 1 else { return localCopyIDs.contains(node) }
+        return selectionHasLocalCopies || (selectionOnItsWay != nil && !localCopyIDs.isDisjoint(with: targets))
     }
 
     /// Opens the local-copy sheet on the cloud items of `ids` (the selection, a suggestion's ticks,

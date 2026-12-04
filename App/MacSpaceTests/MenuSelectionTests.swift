@@ -24,6 +24,29 @@ struct MenuSelectionTests {
         return (folder, model, a, b, c)
     }
 
+    /// `a` is selected and no cloud item; `b`, with a local copy to remove, is ⌘-clicked and
+    /// right-clicked before the store has answered: its menu still offers the removal.
+    @Test func aMenuRightAfterASelectClickOffersTheLocalCopyOfTheElementClicked() async throws {
+        let (folder, model, a, b, c) = try await scanned()
+        _ = await model.toggleSelection(a).value
+        // What a refresh would have found: `b` is a cloud file with a local copy.
+        model.localCopyIDs = [b]
+        #expect(!model.canRemoveLocalCopy(of: a))
+        #expect(model.canRemoveLocalCopy(of: b))
+
+        let change = model.toggleSelection(b)
+        #expect(model.menuTargets(for: b) == [a, b].sorted())
+        #expect(!model.selectionHasLocalCopies)
+        #expect(model.canRemoveLocalCopy(of: b))
+        // On `a` the menu acts on the same two.
+        #expect(model.canRemoveLocalCopy(of: a))
+        // An element outside the selection goes by itself.
+        #expect(!model.canRemoveLocalCopy(of: c))
+        _ = await change.value
+        try await settle(model)
+        withExtendedLifetime(folder) {}
+    }
+
     @Test func aMenuRightAfterASelectClickCountsTheElementClicked() async throws {
         let (folder, model, a, b, c) = try await scanned()
         _ = await model.toggleSelection(a).value
