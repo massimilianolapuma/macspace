@@ -27,7 +27,10 @@ targets:
         CODE_SIGN_STYLE: Automatic
         CODE_SIGN_ENTITLEMENTS: App/MacSpace/MacSpace.entitlements
         SWIFT_VERSION: 6.0
-        DEVELOPMENT_LANGUAGE: it
+        # The fallback language (#100): a system in neither Italian nor English gets the English
+        # text. The catalog's source language stays Italian (`developmentLanguage` above), so each
+        # key carries its Italian text too: nothing is left to the key fallback.
+        DEVELOPMENT_LANGUAGE: en
         GENERATE_INFOPLIST_FILE: YES
         SWIFT_EMIT_LOC_STRINGS: YES
         INFOPLIST_KEY_CFBundleDisplayName: MacSpace

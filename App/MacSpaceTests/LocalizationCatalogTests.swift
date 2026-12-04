@@ -1,16 +1,22 @@
 import Foundation
 import Testing
 
-/// The string catalog (#100): Italian is the source language (the keys are the Italian text), and
-/// every key needs a finished English translation with the same format specifiers, so no label
-/// falls back to Italian on an English system and no argument is dropped or misread.
+/// The string catalog (#100): the keys are the Italian text, and every key carries a finished
+/// Italian and English text with the same format specifiers, so no label falls back to another
+/// language and no argument is dropped or misread.
+///
+/// English is the app's fallback language (a French system reads English), so the built Italian
+/// table must hold every string: a key without its own Italian text would read in English on an
+/// Italian system.
 ///
 /// Read from the source tree (the built bundle only holds the compiled tables).
 struct LocalizationCatalogTests {
-    @Test func everyKeyHasAFinishedEnglishTranslation() throws {
+    @Test func everyKeyHasAFinishedTextInBothLanguages() throws {
         let catalog = try Catalog.load()
-        let missing = catalog.strings.filter { $0.value.units(in: "en").isEmpty }.map(\.key).sorted()
-        #expect(missing.isEmpty, "No English translation: \(missing)")
+        for language in ["it", "en"] {
+            let missing = catalog.strings.filter { $0.value.units(in: language).isEmpty }.map(\.key).sorted()
+            #expect(missing.isEmpty, "No \(language) text: \(missing)")
+        }
         var unfinished: [String] = []
         for (key, entry) in catalog.strings {
             for language in ["it", "en"] {
@@ -43,6 +49,16 @@ struct LocalizationCatalogTests {
 
     @Test func italianStaysTheSourceLanguage() throws {
         #expect(try Catalog.load().sourceLanguage == "it")
+    }
+
+    /// The built app: both languages, and English for a system in neither.
+    @Test func theAppFallsBackToEnglish() {
+        #expect(Bundle.main.developmentLocalization == "en")
+        #expect(Set(Bundle.main.localizations).isSuperset(of: ["it", "en"]))
+        for (preferred, expected) in [("fr", "en"), ("de-CH", "en"), ("it-CH", "it"), ("en-IT", "en"), ("it", "it")] {
+            let chosen = Bundle.preferredLocalizations(from: Bundle.main.localizations, forPreferences: [preferred])
+            #expect(chosen.first == expected, "\(preferred) reads \(chosen)")
+        }
     }
 
     @Test func readsSpecifiersInOrder() {
