@@ -4,6 +4,9 @@ import SwiftUI
 struct MacSpaceApp: App {
     /// One for the whole app: every window's scans judge against the same apps index, built once.
     @State private var safety = SafetyEnvironmentProvider()
+    /// The language choice of the Settings window, read once: what it was at launch is what runs.
+    @State private var language = LanguageSetting(store: DefaultsLanguageStore(
+        defaults: .standard, domain: Bundle.main.bundleIdentifier ?? "com.massilp.macspace"))
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +19,10 @@ struct MacSpaceApp: App {
             InspectorCommands()
             GoCommands()
             ScanCommands()
+        }
+
+        Settings {
+            SettingsView(language: language)
         }
     }
 }
