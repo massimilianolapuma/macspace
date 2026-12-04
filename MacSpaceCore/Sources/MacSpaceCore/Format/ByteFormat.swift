@@ -2,12 +2,12 @@ import Foundation
 
 /// Sizes as Finder shows them (allocated bytes, `.file` count style), always numeric ("0 byte",
 /// never "Zero kB") and with a fixed number of decimals per unit, so sizes line up ("2,70 GB"
-/// next to "142,87 GB").
+/// next to "142,87 GB"). The caller names the locale (#100): the core has no language of its own.
 public enum ByteFormat {
     /// Decimals per unit: `.file` style rounds to these, but drops trailing zeros.
     private static let decimals = ["MB": 1, "GB": 2, "TB": 2, "PB": 2]
 
-    public static func string(_ bytes: UInt64, locale: Locale = Locale(identifier: "it_IT")) -> String {
+    public static func string(_ bytes: UInt64, locale: Locale) -> String {
         let text = Int64(clamping: bytes).formatted(.byteCount(style: .file, spellsOutZero: false).locale(locale))
         guard let space = text.lastIndex(where: \.isWhitespace),
               let wanted = decimals[String(text[text.index(after: space)...])] else { return text }
