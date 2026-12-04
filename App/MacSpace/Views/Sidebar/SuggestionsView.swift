@@ -280,7 +280,7 @@ private struct SuggestionItemRow: View {
             model.setTicked(item, !ticked)
         }
         .finderActions { model.revealInFinder(paths: [item.path]) } copy: { model.copyPaths(paths: [item.path]) }
-        .previewAction(item.preview) { model.preview(paths: [item.path], clicked: item.path) }
+        .previewAction(item.preview) { model.preview(item, in: section) }
         .contextMenu { SuggestionRowMenu(model: model, item: item, kind: kind, section: section) }
     }
 

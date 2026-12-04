@@ -1711,6 +1711,9 @@
         }
       }
     },
+    "Letta in parte" : {
+
+    },
     "Liberati %@" : {
       "localizations" : {
         "en" : {
@@ -2930,6 +2933,9 @@
           }
         }
       }
+    },
+    "Un'altra operazione è in corso: riprova tra poco" : {
+
     },
     "Un'altra voce" : {
       "localizations" : {

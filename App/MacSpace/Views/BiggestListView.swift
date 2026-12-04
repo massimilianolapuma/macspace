@@ -163,7 +163,7 @@ private struct BiggestRow: View {
         .accessibilityValue(Text(verbatim: spokenValue))
         .selectionAction(node: row.id, model: model)
         .finderActions(node: row.id, model: model)
-        .previewAction(preview) { model.preview([row.id], clicked: row.id) }
+        .previewAction(preview) { model.preview(node: row.id) }
         .localCopyAction(node: row.id, model: model)
         .contextMenu { NodeContextMenu(model: model, node: row.id, hasChildren: canOpen, preview: preview) }
     }
@@ -204,11 +204,11 @@ private struct BiggestRow: View {
         .accessibilityHidden(true)
     }
 
-    /// Name, the safety level unless normal, and "Non leggibile".
+    /// Name, the safety level unless normal, and "Non leggibile" or "Letta in parte".
     private var spokenLabel: String {
         var parts = [row.name]
         if let level = (verdict?.level ?? row.safety).spokenTitle { parts.append(level) }
-        if row.flags.contains(.unreadable) { parts.append(String(localized: "Non leggibile")) }
+        if let gap = ReadGap(flags: row.flags) { parts.append(String(localized: gap.title)) }
         return parts.joined(separator: ", ")
     }
 
@@ -245,11 +245,13 @@ private struct BiggestRow: View {
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .foregroundStyle(FusionPalette.primaryText(scheme))
-                    if row.flags.contains(.unreadable) {
+                    if let gap = ReadGap(flags: row.flags) {
                         Image(systemName: "lock.fill")
                             .font(.caption2)
                             .foregroundStyle(FusionPalette.rowSecondaryText(scheme))
-                            .accessibilityLabel(Text("Non leggibile"))
+                            .accessibilityLabel(Text(gap.title))
+                            // The same lock for both: the words tell them apart.
+                            .help(Text(gap.title))
                     }
                     Spacer(minLength: 6)
                     Text(verbatim: Formatters.bytes(row.size))

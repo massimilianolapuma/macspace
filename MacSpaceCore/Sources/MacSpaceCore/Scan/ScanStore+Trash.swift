@@ -560,12 +560,14 @@ extension ScanStore {
         .unusualPath,
     ]
 
-    /// Flags that mean a directory's contents were never (fully) seen.
-    private static let unverifiedFlags: NodeFlags = [.mountPoint, .unreadable]
+    /// Flags that mean a directory's contents were never (fully) seen. A folder read in part is
+    /// in `unverifiedDirectories` too; its flag says so by itself, also in a tree whose list
+    /// misses it (the two are saved apart).
+    private static let unverifiedFlags: NodeFlags = [.mountPoint, .unreadable, .partlyRead]
 
     /// Why the folder `id` at `path` may not go because of what it holds, or nil:
     /// `.containsUnverified` when it or a folder below it (not removed) is a mount point, unreadable,
-    /// or in `unverifiedDirectories` (dataless, not descended, not fully listed);
+    /// read in part, or in `unverifiedDirectories` (dataless, not descended, not fully listed);
     /// `.containsProtected(reason)` for a folder below it whose fresh verdict is protected for one
     /// of `subtreeBlockingReasons`, or for a running app's bundle at or below it (compared as
     /// `SafetyPaths.folded`, by component).

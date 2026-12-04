@@ -17,6 +17,31 @@ public struct NodeFlags: OptionSet, Sendable, Hashable {
     public static let insidePackage = NodeFlags(rawValue: 1 << 5)
     /// Moved to the Trash since the scan.
     public static let removed = NodeFlags(rawValue: 1 << 6)
+    /// A directory the scan read only in part, counted in `ScanSummary.partlyRead`: the file system
+    /// left an entry out of its listing, or the tree had no room for its entries (#65), or was full
+    /// before its turn came. One left out for room holds no entry, only its direct files' bytes
+    /// when it was read (`FileTree.addUnlisted`, #85).
+    public static let partlyRead = NodeFlags(rawValue: 1 << 7)
+}
+
+/// What a folder's row, chart label and tooltip mark when the scan did not see all of it: one
+/// mark for both, with its own words (#85).
+public enum ReadGap: Sendable, Equatable {
+    /// The scan could not read it (`NodeFlags.unreadable`).
+    case unreadable
+    /// The scan read it only in part (`NodeFlags.partlyRead`).
+    case partlyRead
+
+    /// Nil for a node the scan saw whole. Unreadable comes first: nothing of it was read.
+    public init?(flags: NodeFlags) {
+        if flags.contains(.unreadable) {
+            self = .unreadable
+        } else if flags.contains(.partlyRead) {
+            self = .partlyRead
+        } else {
+            return nil
+        }
+    }
 }
 
 public struct NodeRow: Sendable, Hashable, Identifiable {

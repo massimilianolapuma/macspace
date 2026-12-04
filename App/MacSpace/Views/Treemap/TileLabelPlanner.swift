@@ -156,10 +156,10 @@ final class TileLabelPlanner {
         return plan
     }
 
-    /// Whether `tile`'s label or header starts with the lock: unreadable in every mode, protected in
-    /// "Eliminabili", where the lock is the level's mark.
+    /// Whether `tile`'s label or header starts with the lock: unreadable or read in part in every
+    /// mode, protected in "Eliminabili", where the lock is the level's mark.
     private static func isLocked(_ tile: TreemapTile, mode: ColorMode) -> Bool {
-        tile.flags.contains(.unreadable) || FusionPalette.FillSubject(tile).isLocked(in: mode)
+        ReadGap(flags: tile.flags) != nil || FusionPalette.FillSubject(tile).isLocked(in: mode)
     }
 
     /// The header of section `item`, fitted to its settled rect.

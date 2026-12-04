@@ -136,8 +136,7 @@ extension ScanModel {
         guard !isTrashing else { return TrashOutcome() }
         guard trashUnavailableReason == nil, let environment else {
             // Said as it is: the scan has not settled, or verdicts are still being updated.
-            let reason: TrashSkip = isScanning || !scanSettled || shownSnapshotDate != nil || update != nil
-                ? .scanInProgress : .appsAnalysisInProgress
+            let reason: TrashSkip = waitsForScan ? .scanInProgress : .appsAnalysisInProgress
             var skipped: [TrashOutcome.Skipped] = []
             for id in ids {
                 guard let row = await store.row(id) else { continue }
@@ -168,6 +167,10 @@ extension ScanModel {
         }, at: 0)
         // Verdicts on screen still follow the older environment: refresh them all, as an update does.
         if changed, store === self.store { updateEnvironment(live) }
+        // A Quick Look panel left open no longer shows them (#84), whatever store is on screen now.
+        // After the line above: its lookups wait on the store, and `live` must not be handed over
+        // later than it has to be.
+        await dropFromPreview(outcome.moved.map(\.node), in: store)
         guard store === self.store, !outcome.moved.isEmpty else { return outcome }
 
         let moved = Set(outcome.moved.map(\.node))

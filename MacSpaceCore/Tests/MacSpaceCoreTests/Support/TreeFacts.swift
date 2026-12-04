@@ -42,4 +42,11 @@ extension ScanStore {
         guard let id = tree.node(atPath: path) else { return nil }
         return (tree.categoryTotals(id), tree.ageTotals(id))
     }
+
+    /// Sets `flags` on the node at `path` in the tree alone, none of the store's own tables: a
+    /// flag as a snapshot can carry it, without what the scan records beside it.
+    func insertTreeFlags(_ flags: NodeFlags, at path: String) {
+        guard let id = tree.node(atPath: path) else { return }
+        tree.insertFlags(flags, for: id)
+    }
 }
