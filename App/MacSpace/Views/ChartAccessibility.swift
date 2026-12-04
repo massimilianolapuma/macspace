@@ -74,7 +74,7 @@ extension SegmentTooltip.Subject {
         }
         if let sentence = verdict?.sentence { parts.append(sentence) }
         if let app = verdict?.appName { parts.append(String(localized: "App: \(app)")) }
-        if flags.contains(.unreadable) { parts.append(String(localized: "Non leggibile")) }
+        if let gap = ReadGap(flags: flags) { parts.append(String(localized: gap.title)) }
         return parts.joined(separator: ", ")
     }
 }
@@ -138,12 +138,12 @@ extension View {
         if availability == .available { accessibilityAction(named: Text("Anteprima"), open) } else { self }
     }
 
-    /// `previewAction` on a segment or tile (none on a merged "altri" element, nil), on that element
-    /// alone.
+    /// `previewAction` on a segment or tile (none on a merged "altri" element, nil): what its menu's
+    /// "Anteprima" previews (`ScanModel.preview(node:)`).
     @ViewBuilder
     func previewAction(node: NodeID?, kind: NodeKind, flags: NodeFlags, model: ScanModel) -> some View {
         if let node {
-            previewAction(PreviewRules.availability(kind: kind, flags: flags)) { model.preview([node], clicked: node) }
+            previewAction(PreviewRules.availability(kind: kind, flags: flags)) { model.preview(node: node) }
         } else {
             self
         }

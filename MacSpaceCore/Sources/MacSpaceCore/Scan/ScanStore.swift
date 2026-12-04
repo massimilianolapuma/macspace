@@ -42,8 +42,13 @@ public actor ScanStore {
     /// Directories whose contents are unknown: not descended by the boundary (excluded, or on
     /// another device) or dataless (only in the cloud), never listed by a cancelled scan, or listed
     /// only in part (cancelled meanwhile, or an entry the file system reported an error for was left
-    /// out).
+    /// out), left out for room, or never read because the tree was full (`NodeFlags.partlyRead`).
     var unverifiedDirectories: Set<NodeID> = []
+    /// Every folder marked `.partlyRead` and every folder above one, up to the root
+    /// (`markPartlyRead`; for a restored store, found again from the tree's flags): whether a
+    /// folder is, or holds, one read in part is asked for every item on screen (`hasLocalCopy`),
+    /// so it must not cost a walk of what the folder holds.
+    var holdingPartlyRead: Set<NodeID> = []
     /// Directories (by `FileTree.directorySlot`) whose listing a refresh took from a saved scan
     /// (`SavedScan.listingReader`), not from disk: what they hold, names, kinds, inodes, flags and
     /// times, is only what the snapshot file says, and any process of the user can rewrite that
@@ -151,7 +156,29 @@ public actor ScanStore {
         // Read from a file, every listing is the file's word; from a store in memory, its own.
         snapshotListings = saved.snapshotListings ?? FolderSet(all: tree.directoryCount)
         unverifiedListings = snapshotListings
+        // By the flag, not by `unverifiedDirectories`: the two are saved apart.
+        var holding: Set<NodeID> = []
+        tree.forEachNode(with: .partlyRead) { Self.addAncestry(of: $0, in: tree, to: &holding) }
+        holdingPartlyRead = holding
     }
+
+    /// Adds `id` and every folder above it to `holding`, stopping at the first one already there
+    /// (whatever is above it is there too).
+    private static func addAncestry(of id: NodeID, in tree: FileTree, to holding: inout Set<NodeID>) {
+        var node: NodeID? = id
+        while let current = node, holding.insert(current).inserted { node = tree.parent(current) }
+    }
+
+    /// Marks the folder `id` `.partlyRead` and records it, with every folder above it, in
+    /// `holdingPartlyRead`. The one way the scan sets the flag.
+    private func markPartlyRead(_ id: NodeID) {
+        tree.insertFlags(.partlyRead, for: id)
+        Self.addAncestry(of: id, in: tree, to: &holdingPartlyRead)
+    }
+
+    /// Whether `id` is a folder the scan read only in part, or holds one at any depth: what it
+    /// holds is then not all in the tree, and its size is a floor. O(1).
+    func holdsPartlyRead(_ id: NodeID) -> Bool { holdingPartlyRead.contains(id) }
 
     /// What `insert` added.
     public struct Inserted: Sendable {
@@ -162,9 +189,13 @@ public actor ScanStore {
         /// Directories added unreadable (a name that is not valid UTF-8, #66), counted in
         /// `ScanSummary.unreadable`.
         public var unreadable: Int = 0
-        /// False when the entries were left out because the tree is full (`FileTree.limits`): the
-        /// folder then counts as read in part.
+        /// False when the entries were left out because the tree had no room for them
+        /// (`FileTree.limits`): the folder then counts as read in part, and `bytes` are its direct
+        /// files' (#85).
         public var isComplete = true
+        /// Whether the tree is now full (`FileTree.isFull`): no folder read from here on would fit,
+        /// so the scan stops reading (#85).
+        public var treeIsFull = false
     }
 
     /// Adds `entries` as children of `parent` (located at `parentPath`) and returns the child
@@ -190,9 +221,13 @@ public actor ScanStore {
     /// When the entries do not all fit the tree's budget (`FileTree.limits`, well below what its
     /// fixed-width fields address), none of them is added: `parent` joins `unverifiedDirectories`, as a folder
     /// listed only in part, and the result is not `isComplete` (#65). A later, smaller folder may
-    /// still fit.
+    /// still fit. The folder is marked `.partlyRead` and keeps its direct files' bytes, without
+    /// their names (`creditLeftOut`, #85).
+    ///
+    /// `listedInPart`: the file system left an entry out of `entries` (`DirectoryListing.isComplete`
+    /// false, not a read cut short by cancellation): `parent` is marked `.partlyRead` too.
     public func insert(_ entries: [DirectoryEntry], under parent: NodeID, parentPath: String,
-                       boundary: ScanBoundary) -> Inserted {
+                       boundary: ScanBoundary, listedInPart: Bool = false) -> Inserted {
         var unreadable = 0
         // Moved to the Trash meanwhile: its contents are gone, adding them would corrupt the totals.
         guard !tree.flags(parent).contains(.removed) else { return Inserted(descend: [], bytes: 0) }
@@ -201,8 +236,10 @@ public actor ScanStore {
         for entry in entries { nameBytes &+= entry.name.utf8.count }
         guard tree.hasRoom(nodes: entries.count, nameBytes: nameBytes) else {
             unverifiedDirectories.insert(parent)
-            return Inserted(descend: [], bytes: 0, isComplete: false)
+            let bytes = creditLeftOut(entries, to: parent)
+            return Inserted(descend: [], bytes: bytes, isComplete: false, treeIsFull: tree.isFull)
         }
+        if listedInPart { markPartlyRead(parent) }
         dropVerdicts()
         let prefix = parentPath.hasSuffix("/") ? parentPath : parentPath + "/"
         let parentContext = tree.context(parent)
@@ -256,7 +293,39 @@ public actor ScanStore {
                 unverifiedDirectories.insert(id)
             }
         }
-        return Inserted(descend: descend, bytes: bytes, unreadable: unreadable)
+        return Inserted(descend: descend, bytes: bytes, unreadable: unreadable, treeIsFull: tree.isFull)
+    }
+
+    /// Marks `parent`, whose `entries` the tree has no room for, `.partlyRead`, and gives it the
+    /// bytes of its direct files, each under its category, with no node and no name
+    /// (`FileTree.addUnlisted`): the listing is already in memory, and sizes cost none of what the
+    /// budget bounds, so the folder does not pass for an empty one (#85). Returns the bytes added.
+    ///
+    /// A file with other links (`linkCount > 1`) is left out: `hardLinks` tells links apart by
+    /// node, and without one a link in the tree would count the same bytes again. Subfolders are
+    /// not read, so the size is a floor, as the mark says.
+    private func creditLeftOut(_ entries: [DirectoryEntry], to parent: NodeID) -> UInt64 {
+        markPartlyRead(parent)
+        let context = tree.context(parent)
+        var byCategory: [FileCategory: UInt64] = [:]
+        var bytes: UInt64 = 0
+        for entry in entries where entry.kind != .directory && entry.linkCount <= 1 && entry.allocatedSize > 0 {
+            byCategory[classifier.category(forFile: entry.name, context: context), default: 0] &+= entry.allocatedSize
+            bytes &+= entry.allocatedSize
+        }
+        tree.addUnlisted(byCategory, to: parent)
+        dropVerdicts()
+        return bytes
+    }
+
+    /// Marks `folders`, queued when the tree became full and never read (`Inserted.treeIsFull`),
+    /// `.partlyRead` and unverified, like a folder left out for room: nothing of them is known (#85).
+    public func markLeftUnread(_ folders: [NodeID]) {
+        for id in folders where !tree.flags(id).contains(.removed) {
+            markPartlyRead(id)
+            unverifiedDirectories.insert(id)
+        }
+        dropVerdicts()
     }
 
     /// How the scan classifies `entry`, listed with `siblings` in a folder whose context is

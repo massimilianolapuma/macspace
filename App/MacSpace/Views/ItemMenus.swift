@@ -92,7 +92,7 @@ struct NodeContextMenu: View {
         }
         Divider()
         PreviewMenuItem(availability: preview) {
-            model.preview(targets, clicked: node)
+            model.preview(node: node)
             acted()
         }
         if targets.count == 1, hasChildren {
@@ -141,9 +141,7 @@ struct SuggestionRowMenu: View {
         let ticked = model.isTicked(item)
         FinderMenuItems(count: 1) { model.revealInFinder(paths: [item.path]) } copy: { model.copyPaths(paths: [item.path]) }
         Divider()
-        PreviewMenuItem(availability: item.preview) {
-            model.preview(paths: section.filter { $0.preview == .available }.map(\.path), clicked: item.path)
-        }
+        PreviewMenuItem(availability: item.preview) { model.preview(item, in: section) }
         Button("Mostra nel grafico") { model.reveal(item.id) }
         Button { model.setTicked(item, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
         Divider()
@@ -170,9 +168,7 @@ struct DuplicateRowMenu: View {
         Divider()
         // Copies are files on this Mac (the search skips cloud-only ones); the arrows move
         // between the group's copies.
-        PreviewMenuItem(availability: .available) {
-            model.preview(paths: group.copies.map(\.path), clicked: copy.path)
-        }
+        PreviewMenuItem(availability: .available) { model.preview(copy, in: group) }
         Button("Mostra nel grafico") { model.reveal(copy.node) }
         Button { model.setTicked(copy, in: group, !ticked) } label: { ticked ? Text("Togli la spunta") : Text("Spunta") }
             .disabled(!model.canToggle(copy, in: group))

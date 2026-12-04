@@ -108,6 +108,13 @@ extension ScanModel {
         return nil
     }
 
+    /// Which of the two kinds of `trashUnavailableReason` holds, for an action that was refused to
+    /// say why: the scan's (running, a snapshot or a refresh on screen, its end not landed), true,
+    /// or the apps analysis's, false.
+    var waitsForScan: Bool {
+        isScanning || !scanSettled || shownSnapshotDate != nil || update != nil
+    }
+
     /// Asks to move `ids` (a suggestion's ticked items) to the Trash: the confirmation sheet opens
     /// on what the store allows of them right now. Nothing moves here.
     func requestTrash(_ ids: [NodeID]) {
