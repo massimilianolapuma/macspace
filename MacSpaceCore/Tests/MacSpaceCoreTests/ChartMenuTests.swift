@@ -66,7 +66,7 @@ private func menu(_ events: ChartMenuTarget.Event...) -> ChartMenu {
     let open = menu(.hovered(a), .hoverEnded, .contextClicked(on: b), .menuOpened(on: b))
     #expect(open.target == b)
     #expect(open.held == b)
-    // Already before the menu is built: the click reaches the chart first.
+    // Already at the click, before any menu opens.
     #expect(menu(.hovered(a), .hoverEnded, .contextClicked(on: b)).target == b)
 }
 
@@ -193,9 +193,21 @@ private func change(after events: ChartMenuTarget.Event...) -> ChartMenu.HoverCh
 @Test func aRightClickOnNoElementIsNotHandedOn() {
     // On empty space, a merged element, a gap: no menu. SwiftUI would open an empty one when
     // the menu it last had there had items, so the click stops at the chart.
-    #expect(!ChartMenu.handsOn(contextClickOn: .nothing))
-    #expect(ChartMenu.handsOn(contextClickOn: a))
-    #expect(ChartMenu.handsOn(contextClickOn: .center))
+    #expect(ChartMenu.passage(contextClickOn: .nothing, menuBuiltOn: a) == .drop)
+    #expect(ChartMenu.passage(contextClickOn: .nothing, menuBuiltOn: .nothing) == .drop)
+}
+
+@Test func aRightClickOpensTheMenuBuiltOnItsElementOnly() {
+    // The hover drew the menu on the element before the click: nothing to wait for.
+    #expect(ChartMenu.passage(contextClickOn: a, menuBuiltOn: a) == .handOn)
+    #expect(ChartMenu.passage(contextClickOn: .center, menuBuiltOn: .center) == .handOn)
+    // A menu was open on `a` and the click is on `b`, or an item ran and the pointer stayed
+    // (the menu is built on nothing): the click waits for the menu to be built on its element.
+    #expect(ChartMenu.passage(contextClickOn: b, menuBuiltOn: a) == .hold)
+    #expect(ChartMenu.passage(contextClickOn: a, menuBuiltOn: .nothing) == .hold)
+    #expect(ChartMenu.passage(contextClickOn: .center, menuBuiltOn: b) == .hold)
+    // The same element, drawn otherwise since (its preview came or went): its menu differs too.
+    #expect(ChartMenu.passage(contextClickOn: .node(4, hasChildren: false, preview: .hidden), menuBuiltOn: a) == .hold)
 }
 
 // MARK: Whose menu

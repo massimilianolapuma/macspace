@@ -19,8 +19,9 @@ public enum ChartMenuTarget: Sendable, Equatable {
         /// A menu item ran: the pointer is where that item was, maybe over another element.
         case menuActed
         /// A right or control click on the chart reached the app, on the element `on` (#83). It
-        /// comes before the menu it opens is built, and only while no menu is being tracked: the
-        /// clicks made while one is open go to that menu.
+        /// comes before the menu it opens, and only while no menu is being tracked: the clicks
+        /// made while one is open go to that menu. The menu SwiftUI has built by then may still
+        /// be on another element (`ChartMenu.passage`).
         case contextClicked(on: ChartMenuTarget)
         /// The chart's own context menu opened (`ChartMenu.isOwn`), by a click on the element `on`.
         case menuOpened(on: ChartMenuTarget)
@@ -80,11 +81,29 @@ public struct ChartMenu: Sendable, Equatable {
         case followPointer
     }
 
-    /// Whether a right or control click on `element` is handed on to open its menu. Not on no
-    /// element (empty space, a merged element, a gap): there is no menu there, and SwiftUI opens
-    /// an empty one when the menu it last built for the chart had items.
-    public static func handsOn(contextClickOn element: ChartMenuTarget) -> Bool {
-        element != .nothing
+    /// What becomes of a right or control click on the chart.
+    public enum ClickPassage: Sendable, Equatable {
+        /// Handed on now: the menu it opens is already built on its element.
+        case handOn
+        /// Not handed on: it opens no menu.
+        case drop
+        /// Held back until the chart has drawn itself with the menu on its element, then handed on.
+        case hold
+    }
+
+    /// What becomes of a right or control click on `element`, when the chart's menu was last
+    /// built on `built`.
+    ///
+    /// Not handed on when on no element (empty space, a merged element, a gap): there is no menu
+    /// there, and SwiftUI opens an empty one when the menu it last built for the chart had items.
+    ///
+    /// Held back when the menu is built on another element: SwiftUI builds a context menu from
+    /// the views as last drawn, not from what the click has just set. Handed on at once, the
+    /// click would light its element and open the menu of the one before (a menu open on a file,
+    /// a right-click on a folder: the folder lit, the file's menu acting on the file).
+    public static func passage(contextClickOn element: ChartMenuTarget, menuBuiltOn built: ChartMenuTarget) -> ClickPassage {
+        if element == .nothing { return .drop }
+        return element == built ? .handOn : .hold
     }
 
     /// Takes `event`; returns what it asks of the hover.

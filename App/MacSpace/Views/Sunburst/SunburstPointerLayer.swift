@@ -42,15 +42,17 @@ struct SunburstPointerLayer: View {
             }
             .background {
                 // Says when a right-click is about to open the menu, and on what; when the menu
-                // has opened; when it has closed. SwiftUI says none of these.
-                ChartMenuProbe(pointer: pointer) { point in
+                // has opened; when it has closed. SwiftUI says none of these. It also holds a
+                // click back until the menu above is built on the click's element.
+                ChartMenuProbe(pointer: pointer, target: menu.target) { point in
                     // While work the user asked for is under way the chart takes no click.
-                    guard !model.isWaiting else { return true }
+                    guard !model.isWaiting else { return nil }
                     let element = menuTarget(target(at: point))
                     updateMenu(.contextClicked(on: element), pointerAt: point)
-                    return ChartMenu.handsOn(contextClickOn: element)
-                } opened: { point in
-                    updateMenu(.menuOpened(on: menuTarget(target(at: point))), pointerAt: point)
+                    return element
+                } opened: { element, point in
+                    // The element the click was on: the chart may have moved under the pointer since.
+                    updateMenu(.menuOpened(on: element), pointerAt: point)
                 } closed: { point in
                     updateMenu(.menuClosed, pointerAt: point)
                 }
