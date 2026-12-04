@@ -2,8 +2,9 @@ import Foundation
 import Testing
 
 /// The string catalog (#100): the keys are the Italian text, and every key carries a finished
-/// Italian and English text with the same format specifiers, so no label falls back to another
-/// language and no argument is dropped or misread.
+/// Italian, English and British English text ("Bin" for "Trash", as the Finder says there) with
+/// the same format specifiers, so no label falls back to another language and no argument is
+/// dropped or misread.
 ///
 /// English is the app's fallback language (a French system reads English). The compiler writes a
 /// language's table from the texts the catalog holds for it, not from the keys: with no Italian
@@ -13,15 +14,15 @@ import Testing
 /// Read from the source tree (the built bundle only holds the compiled tables). That a string in
 /// the code is in the catalog at all is the build's check (`scripts/check-localized-strings.py`).
 struct LocalizationCatalogTests {
-    @Test func everyKeyHasAFinishedTextInBothLanguages() throws {
+    @Test func everyKeyHasAFinishedTextInEveryLanguage() throws {
         let catalog = try Catalog.load()
-        for language in ["it", "en"] {
+        for language in Catalog.languages {
             let missing = catalog.strings.filter { $0.value.units(in: language).isEmpty }.map(\.key).sorted()
             #expect(missing.isEmpty, "No \(language) text: \(missing)")
         }
         var unfinished: [String] = []
         for (key, entry) in catalog.strings {
-            for language in ["it", "en"] {
+            for language in Catalog.languages {
                 for unit in entry.units(in: language)
                 where unit.state != "translated" || unit.value.trimmingCharacters(in: .whitespaces).isEmpty {
                     unfinished.append("\(language): \(key)")
@@ -33,13 +34,13 @@ struct LocalizationCatalogTests {
 
     /// Both texts take the arguments the key names (the call site passes those), in the same order.
     /// A plural form other than "other" may also match another form ("e un'altra" has no number).
-    @Test func bothTextsKeepTheKeysFormatSpecifiers() throws {
+    @Test func everyTextKeepsTheKeysFormatSpecifiers() throws {
         let catalog = try Catalog.load()
         var mismatched: [String] = []
         for (key, entry) in catalog.strings {
             let main = Catalog.specifiers(key)
             let allowed = Set(entry.units(in: "it").map { Catalog.specifiers($0.value) } + [main])
-            for language in ["it", "en"] {
+            for language in Catalog.languages {
                 for unit in entry.units(in: language) {
                     let found = Catalog.specifiers(unit.value)
                     let matches = unit.form == nil || unit.form == "other" ? found == main : allowed.contains(found)
@@ -55,7 +56,7 @@ struct LocalizationCatalogTests {
         let catalog = try Catalog.load()
         var incomplete: [String] = []
         for (key, entry) in catalog.strings {
-            for language in ["it", "en"] {
+            for language in Catalog.languages {
                 let forms = entry.units(in: language).compactMap(\.form)
                 if !forms.isEmpty, !forms.contains("other") { incomplete.append("\(language): \(key)") }
             }
@@ -70,7 +71,7 @@ struct LocalizationCatalogTests {
     /// The built app: both languages, and English for a system in neither.
     @Test func theAppFallsBackToEnglish() {
         #expect(Bundle.main.developmentLocalization == "en")
-        #expect(Set(Bundle.main.localizations).isSuperset(of: ["it", "en"]))
+        #expect(Set(Bundle.main.localizations).isSuperset(of: Catalog.languages))
     }
 
     @Test func readsSpecifiersInOrder() {
@@ -106,6 +107,9 @@ private struct Catalog {
             Unit(form: form, state: unit["state"] as? String ?? "", value: unit["value"] as? String ?? "")
         }
     }
+
+    /// The languages every key has a text in.
+    static let languages = ["it", "en", "en-GB"]
 
     let sourceLanguage: String
     let strings: [String: Entry]
