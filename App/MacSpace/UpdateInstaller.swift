@@ -38,9 +38,10 @@ struct UpdateInstaller: Sendable {
     /// whoever took them over would announce "their" releases to every installed copy. The
     /// signature would still refuse their archive, but the notice would lead to their page.
     static let repository = "massimilianolapuma/macspace"
-    /// The public half of the project's update key (base64); empty: this build installs nothing
-    /// by itself and only tells where to download.
-    static let publicKey = ""
+    /// The public half of the project's update key (base64). The private half is the repository
+    /// secret MACSPACE_UPDATE_KEY, which signs each release's archive (README › The update key).
+    /// Empty: a build that installs nothing by itself and only tells where to download.
+    static let publicKey = "XJSiXErcUeleqZwday9sbYYpXRgN/Ji0dZrllqBFFpc="
 
     /// The most an archive may weigh: several times a release (a few MB).
     static let archiveLimit = 200 << 20
