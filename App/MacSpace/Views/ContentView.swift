@@ -635,10 +635,10 @@ struct PathRowFactsContent: View {
                     Image(systemName: "pause.circle")
                         .accessibilityHidden(true)
                     Text(verbatim: Self.withCoverage(
-                        String(localized: "Analisi interrotta · \(Formatters.count(files)) file"), unreadable, partlyRead))
+                        String(localized: "Analisi interrotta · \(files) file"), unreadable, partlyRead))
                 }
             case let .finished(files, unreadable, partlyRead):
-                Text(verbatim: Self.withCoverage(String(localized: "\(Formatters.count(files)) file"), unreadable,
+                Text(verbatim: Self.withCoverage(String(localized: "\(files) file"), unreadable,
                                                  partlyRead))
             case let .snapshot(date, update, progress, estimate):
                 HStack(spacing: WindowLayout.gap) {
@@ -675,7 +675,7 @@ struct PathRowFactsContent: View {
 
     /// "Analisi in corso… <files> file · <bytes>".
     private static func line(files: Int, bytes: String) -> Text {
-        Text("Analisi in corso… \(Formatters.count(files)) file · \(bytes)")
+        Text("Analisi in corso… \(files) file · \(bytes)")
     }
 
     /// `line`, then " · N cartelle non leggibili" when the scan could not read some folders and

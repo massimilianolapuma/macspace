@@ -82,7 +82,8 @@ struct VolumePopover: View {
         VStack(alignment: .leading, spacing: 5) {
             fact(String(localized: "Contati da MacSpace: \(Formatters.bytes(details.counted))"))
             if details.unreadable > 0 {
-                fact(String(localized: "\(Formatters.count(details.unreadable)) cartelle non leggibili"), secondary: true)
+                fact(details.unreadable == 1 ? String(localized: "1 cartella non leggibile")
+                    : String(localized: "\(Formatters.count(details.unreadable)) cartelle non leggibili"), secondary: true)
             }
             fact(String(localized: "Eliminabile (gestito da macOS): ~\(Formatters.bytes(info.purgeable))"))
             snapshots(info.snapshots)

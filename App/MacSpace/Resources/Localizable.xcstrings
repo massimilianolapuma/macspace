@@ -49,18 +49,30 @@
         }
       }
     },
-    "%@ file" : {
+    "%lld file" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ files"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files"
+                }
+              }
+            }
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ file"
+            "value" : "%lld file"
           }
         }
       }
@@ -753,34 +765,58 @@
         }
       }
     },
-    "Analisi in corso… %@ file · %@" : {
+    "Analisi in corso… %lld file · %@" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanning… %@ files · %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scanning… %lld file · %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scanning… %lld files · %@"
+                }
+              }
+            }
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analisi in corso… %@ file · %@"
+            "value" : "Analisi in corso… %lld file · %@"
           }
         }
       }
     },
-    "Analisi interrotta · %@ file" : {
+    "Analisi interrotta · %lld file" : {
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scan stopped · %@ files"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scan stopped · %lld file"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Scan stopped · %lld files"
+                }
+              }
+            }
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Analisi interrotta · %@ file"
+            "value" : "Analisi interrotta · %lld file"
           }
         }
       }
@@ -1126,7 +1162,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Startup"
+            "value" : "Preboot"
           }
         },
         "it" : {
