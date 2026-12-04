@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 @testable import MacSpaceCore
@@ -65,4 +66,60 @@ private func version(_ text: String) throws -> AppVersion { try #require(AppVers
     #expect(UpdateCheck.tag(inLatestRelease: Data(#"{"tag_name":7}"#.utf8)) == nil)
     #expect(UpdateCheck.tag(inLatestRelease: Data("<html>".utf8)) == nil)
     #expect(UpdateCheck.tag(inLatestRelease: Data()) == nil)
+}
+
+@Test func aVersionKeepsItsTagForTheDownloadAddress() throws {
+    #expect(try version("v0.4.0").tag == "v0.4.0")
+    #expect(try version("0.4.0").tag == "0.4.0")
+    let archive = try #require(UpdateArchive.address(of: version("v0.4.0"), repository: "owner/app"))
+    #expect(archive.absoluteString == "https://github.com/owner/app/releases/download/v0.4.0/MacSpace.zip")
+    let signature = try #require(UpdateArchive.signatureAddress(of: version("v0.4.0"), repository: "owner/app"))
+    #expect(signature.absoluteString == "https://github.com/owner/app/releases/download/v0.4.0/MacSpace.zip.sig")
+}
+
+@Test func onlyAnArchiveSignedWithTheUpdateKeyPasses() throws {
+    let key = Curve25519.Signing.PrivateKey()
+    let publicKey = key.publicKey.rawRepresentation.base64EncodedString()
+    let archive = Data("the archive".utf8)
+    let signature = try key.signature(for: archive).base64EncodedString()
+    #expect(UpdateArchive.isSigned(archive, signature: signature, publicKey: publicKey))
+    // As a file holds it: a line end after it.
+    #expect(UpdateArchive.isSigned(archive, signature: signature + "\n", publicKey: publicKey))
+
+    // One byte of the archive changed, or cut short.
+    #expect(!UpdateArchive.isSigned(Data("the archivE".utf8), signature: signature, publicKey: publicKey))
+    #expect(!UpdateArchive.isSigned(archive.dropLast(), signature: signature, publicKey: publicKey))
+    // Signed with another key.
+    let other = try Curve25519.Signing.PrivateKey().signature(for: archive).base64EncodedString()
+    #expect(!UpdateArchive.isSigned(archive, signature: other, publicKey: publicKey))
+    // Nothing that is not a signature or a key.
+    for bad in ["", "not base64!", Data(count: 63).base64EncodedString(), Data(count: 64).base64EncodedString()] {
+        #expect(!UpdateArchive.isSigned(archive, signature: bad, publicKey: publicKey), "\(bad)")
+    }
+    for bad in ["", "not base64!", Data(count: 31).base64EncodedString()] {
+        #expect(!UpdateArchive.isSigned(archive, signature: signature, publicKey: bad), "\(bad)")
+    }
+}
+
+@Test func theUnpackedAppMustBeThisAppInTheVersionAnnounced() throws {
+    let running = try version("0.3.0")
+    let announced = try version("v0.4.0")
+    func holds(_ bundleID: String?, _ found: String?) -> Bool {
+        UpdateArchive.holds(bundleID: bundleID, version: found, announced: announced, running: running, ownBundleID: "com.example.app")
+    }
+    #expect(holds("com.example.app", "0.4.0"))
+    #expect(holds("com.example.app", "0.4"))
+    // Another app, or none.
+    #expect(!holds("com.example.other", "0.4.0"))
+    #expect(!holds(nil, "0.4.0"))
+    // A signed archive of an older release, offered under the new tag.
+    #expect(!holds("com.example.app", "0.2.0"))
+    #expect(!holds("com.example.app", "0.3.0"))
+    // Not the version announced, though newer.
+    #expect(!holds("com.example.app", "0.5.0"))
+    #expect(!holds("com.example.app", nil))
+    #expect(!holds("com.example.app", "latest"))
+    // The same version announced again to an app that already runs it.
+    #expect(!UpdateArchive.holds(bundleID: "com.example.app", version: "0.4.0", announced: announced, running: announced,
+                                 ownBundleID: "com.example.app"))
 }

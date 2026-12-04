@@ -6,10 +6,14 @@ import Foundation
 public struct AppVersion: Sendable, Hashable, Comparable, CustomStringConvertible {
     /// The version as written, without the tag's "v": what the app shows.
     public let text: String
+    /// The text it was read from, the "v" kept: a release's tag, as its download addresses spell
+    /// it. Only letters "v"/"V", digits and dots, so it is safe as a part of an address.
+    public let tag: String
     /// Its numbers without the trailing zeros: "0.3" and "0.3.0" are the same version.
     private let numbers: [Int]
 
     public init?(_ text: String) {
+        let tag = text
         var text = Substring(text)
         if text.first == "v" || text.first == "V" { text = text.dropFirst() }
         let fields = text.split(separator: ".", omittingEmptySubsequences: false)
@@ -23,6 +27,7 @@ public struct AppVersion: Sendable, Hashable, Comparable, CustomStringConvertibl
         }
         while numbers.last == 0 { numbers.removeLast() }
         self.text = String(text)
+        self.tag = tag
         self.numbers = numbers
     }
 
