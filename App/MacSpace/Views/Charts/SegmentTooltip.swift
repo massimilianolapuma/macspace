@@ -2,7 +2,8 @@ import MacSpaceCore
 import SwiftUI
 
 /// Hover card: name, size and share of the current folder, file type, last use, safety level with
-/// its reason and owning app, and whether it could be read. Type, age and safety are always in
+/// its reason and owning app, and whether the scan could not read it, or read it only in part
+/// (`ReadGap`). Type, age and safety are always in
 /// words, whatever the color mode. A folder (or merged "altri") states the age bucket holding most
 /// of its bytes and its most recent use; a file, Spotlight's last use when it has one, else the
 /// estimate from its timestamps. Merged "altri" mix levels, so they state none. Shared by both charts.
@@ -72,8 +73,8 @@ struct SegmentTooltip: View {
             if let verdict = subject.verdict {
                 safety(verdict)
             }
-            if subject.flags.contains(.unreadable) {
-                Label("Non leggibile", systemImage: "lock.fill")
+            if let gap = ReadGap(flags: subject.flags) {
+                Label(gap.title, systemImage: "lock.fill")
                     .font(.callout)
                     .foregroundStyle(FusionPalette.secondaryText(scheme))
             }

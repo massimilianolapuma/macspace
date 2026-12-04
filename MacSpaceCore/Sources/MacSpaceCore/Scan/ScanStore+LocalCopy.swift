@@ -26,7 +26,8 @@ public enum EvictSkip: Sendable, Equatable {
     case open
     /// A file in it has not reached iCloud yet: removing the local copy would lose data.
     case notUploaded
-    /// Whether a file in it reached iCloud is unknown.
+    /// Whether a file in it reached iCloud is unknown, or the scan read it, or a folder in it,
+    /// only in part (`NodeFlags.partlyRead`): the tree does not hold all its files.
     case unverified
     /// The system refused, with its message.
     case failed(String)
@@ -45,8 +46,15 @@ public struct EvictOutcome: Sendable {
 extension ScanStore {
     /// The top-most of `ids` judged synced by a cloud (`.cloudSynced`) that hold local data, in
     /// `topMost` order: files and folders only, and an iCloud Drive item only when iCloud actually
-    /// holds it (`SafetyEnvironment.isUbiquitous`, asked now).
+    /// holds it (`SafetyEnvironment.isUbiquitous`, asked now). Never a folder the scan read only in
+    /// part, nor one holding such a folder (`holdsPartlyRead`, #85): its files are not all in the
+    /// tree, which could not follow what removing their local copies frees.
     public func localCopies(_ ids: Set<NodeID>) -> [LocalCopy] {
+        cloudCopies(ids).filter { !holdsPartlyRead($0.node) }
+    }
+
+    /// `localCopies`, folders read in part included: `evictLocalCopies` names them as skipped.
+    private func cloudCopies(_ ids: Set<NodeID>) -> [LocalCopy] {
         topMost(ids).compactMap { id in
             guard let provider = cloudProvider(ofLocalDataIn: id) else { return nil }
             let copy = LocalCopy(node: id, name: tree.name(id), path: tree.path(of: id), localBytes: tree.size(id),
@@ -60,7 +68,7 @@ extension ScanStore {
     /// holds it is asked once per node and kept until the verdicts drop (`ubiquity`); the sheet's
     /// `localCopies` asks again.
     func hasLocalCopy(_ id: NodeID) -> Bool {
-        guard let provider = cloudProvider(ofLocalDataIn: id) else { return false }
+        guard !holdsPartlyRead(id), let provider = cloudProvider(ofLocalDataIn: id) else { return false }
         guard provider == SafetyTables.iCloudDriveName else { return true }
         if let held = ubiquity[id] { return held }
         let held = environment.isUbiquitous(tree.path(of: id))
@@ -87,16 +95,24 @@ extension ScanStore {
     /// and each is evicted on its own, its upload checked again right before (review C1). Then the
     /// files' sizes are read again and the tree is updated in place. Nothing at all before the scan
     /// finished. Never deletes, never moves to the Trash.
+    ///
+    /// An item that is, or holds, a folder the scan read only in part is skipped as `.unverified`,
+    /// untouched (#85): the files to evict are listed on disk, and those of such a folder have no
+    /// node whose size could be read again, so the tree would keep bytes that are gone.
     public func evictLocalCopies(_ ids: Set<NodeID>, actions: any DiskActions, cloud: any CloudStatus,
                                  openFiles: @Sendable () -> OpenFileSet) -> EvictOutcome {
         var outcome = EvictOutcome()
-        let copies = localCopies(ids)
+        let copies = cloudCopies(ids)
         guard scanFinished else {
             outcome.skipped = copies.map { ($0.node, $0.name, .scanInProgress) }
             return outcome
         }
         let open = openFiles()
         for copy in copies {
+            guard !holdsPartlyRead(copy.node) else {
+                outcome.skipped.append((copy.node, copy.name, .unverified))
+                continue
+            }
             if let reason = evictBlocker(copy, open: open) {
                 outcome.skipped.append((copy.node, copy.name, reason))
                 continue
