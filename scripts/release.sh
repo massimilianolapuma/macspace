@@ -66,16 +66,16 @@ shasum -a 256 "$zip"
 # The in-app update (#104) installs only an archive signed with the project's update key, whose
 # public half is in the app. The private half comes from MACSPACE_UPDATE_KEY: in the release
 # workflow, the repository secret of that name (scripts/update-key.swift).
-public=$(sed -n 's/^ *static let publicKey = "\(.*\)"$/\1/p' App/MacSpace/UpdateInstaller.swift)
-if [[ -z "$public" ]]; then
-    echo "warning: the app holds no update key: this build cannot update itself, and no signature is written" >&2
-elif [[ -z "${MACSPACE_UPDATE_KEY:-}" ]]; then
+if [[ -z "${MACSPACE_UPDATE_KEY:-}" ]]; then
     # A release without its signature could never be installed by the copies already out.
     [[ -z "${CI:-}" ]] || fail "MACSPACE_UPDATE_KEY is not set: the release would not be signed"
     echo "warning: MACSPACE_UPDATE_KEY is not set: no signature written (releases are signed by the release workflow)" >&2
 else
-    [[ "$(swift scripts/update-key.swift public)" == "$public" ]] \
-        || fail "MACSPACE_UPDATE_KEY is not the key in the app (UpdateInstaller.publicKey)"
+    public=$(swift scripts/update-key.swift public)
+    # The app just built must hold this very key, or no installed copy would accept what it signs.
+    # Looked for in the binary itself, not in the source: it is what ships.
+    grep -aFq "$public" "$app/Contents/MacOS/MacSpace" \
+        || fail "the built app does not hold the public half of MACSPACE_UPDATE_KEY (UpdateInstaller.publicKey)"
     swift scripts/update-key.swift sign "$zip" > "$zip.sig"
     swift scripts/update-key.swift verify "$zip" "$zip.sig" "$public" >/dev/null || fail "the signature just written does not verify"
     echo "ok: $zip.sig (update signature)"

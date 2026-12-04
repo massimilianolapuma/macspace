@@ -96,7 +96,13 @@ struct UpdateInstaller: Sendable {
             do {
                 _ = try FileManager.default.replaceItemAt(app, withItemAt: new)
             } catch {
-                throw UpdateFailure.replace
+                // It also throws when the new app is in place and only the old one could not be
+                // cleared away (a locked file in it): what is there now decides.
+                let there = NSDictionary(contentsOf: app.appending(path: "Contents/Info.plist"))?["CFBundleShortVersionString"]
+                guard (there as? String).flatMap(AppVersion.init) == version else {
+                    discard()
+                    throw UpdateFailure.replace
+                }
             }
             discard()
         }, discard: discard)
@@ -168,7 +174,8 @@ enum UpdateNetwork {
         guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Int64(limit)
         else { throw URLError(.badServerResponse) }
         var data = Data()
-        if response.expectedContentLength > 0 { data.reserveCapacity(Int(response.expectedContentLength)) }
+        // Room for what a release weighs, whatever length the server claims.
+        if response.expectedContentLength > 0 { data.reserveCapacity(min(Int(response.expectedContentLength), 8 << 20)) }
         for try await byte in bytes {
             guard data.count < limit else { throw URLError(.dataLengthExceedsMaximum) }
             data.append(byte)

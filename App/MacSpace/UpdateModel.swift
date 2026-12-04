@@ -180,8 +180,8 @@ final class UpdateModel {
         let byHand = byHand || askedByHand
         askedByHand = false
         guard let tag, let latest = AppVersion(tag) else {
-            // By hand: said. At launch: silent, what was known before stands.
-            if byHand { state = .failed } else if case .available = before { state = before } else { state = .unknown }
+            // By hand: said. At launch: silent, what was shown before stands.
+            state = byHand ? .failed : before
             return
         }
         store.lastCheck = now()
