@@ -505,6 +505,11 @@ struct PathRowFacts: View {
     /// a scan's progress, a cancel, and a startup disk's root with its disk line, each with the
     /// widest figures.
     struct Widest: View {
+        /// 28 September, 22:22 in the Mac's time zone.
+        private static let widestDate = Calendar.current.date(
+            from: DateComponents(year: 2026, month: 9, day: 28, hour: 22, minute: 22))
+            ?? Date(timeIntervalSince1970: 1_790_000_000)
+
         var body: some View {
             let total: UInt64 = 888_880_000_000
             let disk = DiskUsage(used: 888_880_000_000, capacity: 999_990_000_000)
@@ -516,9 +521,9 @@ struct PathRowFacts: View {
                                                                          partlyRead: 88_888), disk: nil)
                 PathRowFactsContent(total: total, state: .finished(files: 8_888_888, unreadable: 88_888,
                                                                         partlyRead: 88_888), disk: disk)
-                // "28 set, 22:22": the widest day and month names in Italian are short.
+                // "28 set, 22:22", "Sep 28 at 10:22 PM": two-digit day and hour, on either clock.
                 PathRowFactsContent(total: total, state: .snapshot(
-                    date: Date(timeIntervalSince1970: 1_790_000_000), update: .fullScan,
+                    date: Self.widestDate, update: .fullScan,
                     progress: ScanProgress(filesSeen: 1, bytesSeen: total, directoriesPending: 1), estimate: disk),
                     disk: nil)
             }
