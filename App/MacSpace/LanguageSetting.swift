@@ -86,13 +86,4 @@ final class LanguageSetting {
     static func identifier(_ code: String, region: String?) -> String {
         region.map { "\(code)-\($0)" } ?? code
     }
-
-    /// Opens a new instance of the app and quits this one.
-    static func relaunch() {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.createsNewApplicationInstance = true
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, _ in
-            Task { @MainActor in NSApp.terminate(nil) }
-        }
-    }
 }
