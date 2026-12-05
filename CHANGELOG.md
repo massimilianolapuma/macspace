@@ -6,6 +6,8 @@ GitHub (vedi README › Release). Le versioni 0.1.0 e 0.2.0 sono descritte nei
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-05
+
 MacSpace ora si aggiorna da solo.
 
 ### Novità
