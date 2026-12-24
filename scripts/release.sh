@@ -26,7 +26,8 @@ build=$(setting CURRENT_PROJECT_VERSION)
 echo "MacSpace $version ($build) at $(git rev-parse --short HEAD)"
 
 out=build
-derived="$out/DerivedData"
+# .noindex: Spotlight must not list the built app beside the installed one (#111).
+derived="$out/DerivedData.noindex"
 rm -rf "$out"
 mkdir -p "$out"
 
