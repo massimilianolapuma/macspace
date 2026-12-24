@@ -10,11 +10,14 @@ struct MacSpaceApp: App {
 
     /// The check for a new version (#105): one for the app, asked once at launch.
     @State private var updates = UpdateModel.live()
+    /// Full Disk Access (#109): one for the app, so its sheet is answered once for every window.
+    @State private var access = AccessModel(store: DefaultsAccessStore(defaults: .standard))
 
     var body: some Scene {
         WindowGroup {
             ContentView()
                 .environment(safety)
+                .environment(access)
                 .task { UpdateNotice.atLaunch(updates) }
         }
         .defaultSize(width: 1100, height: 720)
@@ -27,7 +30,7 @@ struct MacSpaceApp: App {
         }
 
         Settings {
-            SettingsView(language: language, updates: updates)
+            SettingsView(language: language, access: access, updates: updates)
         }
     }
 }
