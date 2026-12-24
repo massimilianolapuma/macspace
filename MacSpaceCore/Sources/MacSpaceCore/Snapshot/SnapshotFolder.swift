@@ -95,8 +95,12 @@ public struct SnapshotFolder: Sendable {
 
     /// Deletes the folder snapshot when the folder it was taken of is gone (read from its header):
     /// at launch, so a deleted folder's file names do not stay in the caches. Another folder's,
-    /// still there, stays (#81). A link in place of the file is deleted, never read.
-    public func forgetGoneFolder() {
+    /// still there, stays (#81), and so does that of a folder on a volume that is not connected: it
+    /// is not known to be gone (#108). A link in place of the file is deleted, never read.
+    public func forgetGoneFolder() { forgetGoneFolder(isAbsent: VolumePresence.isAbsent) }
+
+    /// `forgetGoneFolder()`, with `isAbsent` saying whether a path is on a volume not connected.
+    func forgetGoneFolder(isAbsent: (String) -> Bool) {
         guard let dir = try? openFolder(creating: false) else { return }
         defer { close(dir) }
         let name = Self.name(of: .folder(path: ""))
@@ -106,11 +110,14 @@ public struct SnapshotFolder: Sendable {
             return
         }
         defer { close(fd) }
-        guard let data = Self.mapped(fd), case let .folder(path) = SavedScan.storedTarget(of: data),
-              FileManager.default.fileExists(atPath: path) else {
+        guard let data = Self.mapped(fd), case let .folder(path) = SavedScan.storedTarget(of: data) else {
             unlinkat(dir, name, 0)
             return
         }
+        // The volume first: one that mounts in between leaves the folder found, not missing. And
+        // again before the delete, for one that goes in between.
+        guard !isAbsent(path), Self.isGone(path), !isAbsent(path) else { return }
+        unlinkat(dir, name, 0)
     }
 
     /// Opens the snapshot folder without following a link at any component below `base`.
@@ -154,6 +161,13 @@ public struct SnapshotFolder: Sendable {
             let type = info.st_mode & S_IFMT
             if type == S_IFREG || type == S_IFLNK { unlinkat(dir, name, 0) }
         }
+    }
+
+    /// Nothing is at `path`. Any other failure to look (no permission, a disk or a share that does
+    /// not answer) does not say so (#108).
+    private static func isGone(_ path: String) -> Bool {
+        var info = stat()
+        return stat(path, &info) != 0 && (errno == ENOENT || errno == ENOTDIR)
     }
 
     private static func names(in dir: Int32) -> [String] {

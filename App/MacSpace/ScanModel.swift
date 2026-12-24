@@ -689,7 +689,8 @@ final class ScanModel {
     /// The scan's end, as every scan has it: verdicts judged mid-scan saw partial sizes and last
     /// uses, and the last timer refresh predates the final inserts, so the finished tree is judged
     /// and shown; then, unless it was cancelled, it is saved (before the Trash becomes available,
-    /// so nothing moved is in the snapshot).
+    /// so nothing moved is in the snapshot). A scan that could not read its root (the folder is
+    /// gone, or access to it is) is not saved: its empty tree would replace a good snapshot (#108).
     private func finish(_ store: ScanStore, _ summary: ScanSummary, target: ScanTarget, startedAt: Date,
                         fullDiskAccess: Bool) async {
         // Read again: the disk kept changing while it was scanned.
@@ -699,7 +700,8 @@ final class ScanModel {
         await refreshViews()
         await selectionWork?.value  // the re-resolve `refreshViews` queued, on the final verdicts
         await refreshSuggestions()
-        if !summary.wasCancelled, store === self.store {
+        let readRoot = await store.row(FileTree.root)?.flags.contains(.unreadable) == false
+        if !summary.wasCancelled, readRoot, store === self.store {
             await save(store, target: target, startedAt: startedAt, fullDiskAccess: fullDiskAccess)
         }
         if store === self.store { scanSettled = true }
@@ -975,13 +977,19 @@ final class ScanModel {
         return FileTree.root
     }
 
-    /// Saves `store`'s finished scan as `target`'s snapshot, written off the main actor.
+    /// Saves `store`'s finished scan as `target`'s snapshot, written off the main actor; not when
+    /// the folder scanned went meanwhile, since the tree may then be mostly missing (#108).
     private func save(_ store: ScanStore, target: ScanTarget, startedAt: Date, fullDiskAccess: Bool) async {
         let saved = await store.savedScan(target: Self.savedTarget(target),
                                           startedAt: UInt32(clamping: Int64(startedAt.timeIntervalSince1970)),
                                           hadFullDiskAccess: fullDiskAccess)
         let snapshots = dependencies.snapshots
+        let rootPath = Self.root(of: target).path
         saveTask = Task.detached(priority: .utility) {
+            guard saved.rootIsStill(at: rootPath) else {
+                ScanModel.snapshotLog.info("snapshot not saved: the scanned folder is gone")
+                return
+            }
             do {
                 try snapshots.save(saved)
             } catch {

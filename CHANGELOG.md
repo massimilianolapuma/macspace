@@ -10,6 +10,11 @@ GitHub (vedi README › Release). Le versioni 0.1.0 e 0.2.0 sono descritte nei
 
 - **Accesso completo al disco.** Se scegli «Continua senza», MacSpace non te lo chiede più a ogni avvio. Se lo avevi dato e un aggiornamento lo ha tolto, te lo dice una volta sola. Lo trovi sempre in Impostazioni, e accanto al numero di cartelle non leggibili.
 
+### Correzioni
+
+- L'analisi salvata di una cartella su un disco esterno non va più persa se apri MacSpace con il disco scollegato: quando lo ricolleghi e scegli di nuovo la cartella, la ritrovi, se nel frattempo non ne hai analizzata un'altra.
+- Se la cartella scelta sparisce mentre MacSpace è aperto, anche durante un'analisi, l'analisi salvata non viene più sostituita con una vuota o incompleta.
+
 ## [0.4.0] - 2026-12-05
 
 MacSpace ora si aggiorna da solo.

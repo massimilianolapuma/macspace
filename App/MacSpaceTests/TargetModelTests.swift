@@ -463,6 +463,140 @@ struct TargetModelTests {
         withExtendedLifetime(folder) {}
     }
 
+    /// The remembered folder is on a volume not connected at this launch: the startup disk is the
+    /// target, as for a deleted folder, but the snapshot stays for when the volume is back (#108).
+    @Test func anAbsentVolumesSnapshotOutlivesTheLaunch() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let (earlier, snapshots) = try makeModel()
+        earlier.start(target)
+        try await settle(earlier)
+        // The snapshot as a folder of an external disk would have left it. Never on disk.
+        let absent = "/Volumes/MacSpaceTests-\(UUID().uuidString)/scan"
+        try #require(snapshots.moveFolder(from: ScanModel.root(of: target).path, to: absent, rootName: "scan"))
+        let memory = FakeTargetMemory([Self.key: absent])
+
+        let (targets, scan, _) = try makeTargets(memory: memory, snapshots: snapshots)
+        targets.openLastTarget()
+        try await settle(scan)
+
+        #expect(targets.target == .startupDisk)
+        #expect(!scan.hasScan)
+        #expect(snapshots.load(.folder(path: absent)) != nil)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// An ordinary folder is left where the absent volume was: it is not the folder remembered, so
+    /// it is neither the target nor scanned over the snapshot (#108).
+    @Test func aFolderLeftInAnAbsentVolumesPlaceIsNotTheTarget() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let root = ScanModel.root(of: target).path
+        let (earlier, snapshots) = try makeModel()
+        earlier.start(target)
+        try await settle(earlier)
+        let before = SnapshotFiles.inodes(in: snapshots)
+        try #require(before.count == 1)
+        let memory = FakeTargetMemory([Self.key: root])
+        let (scan, _) = try makeModel(snapshots: snapshots)
+
+        let targets = TargetModel(scan: scan, readVolumes: { [] }, memory: memory, isAbsent: { $0 == root })
+        targets.openLastTarget()
+        try await settle(scan)
+
+        #expect(targets.target == .startupDisk)
+        #expect(targets.chosenFolder == nil)
+        #expect(memory.string(forKey: Self.key) == "startupDisk")
+        #expect(!scan.hasScan)
+        #expect(SnapshotFiles.inodes(in: snapshots) == before)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// The folder goes while it is being scanned (its disk pulled out, say), after its root was
+    /// read: the partial tree does not replace the good snapshot (#108).
+    @Test func aScanWhoseRootVanishesMidwayReplacesNoSnapshot() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        try folder.file("sub/b.bin", bytes: 8192)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let (earlier, snapshots) = try makeModel()
+        earlier.start(target)
+        try await settle(earlier)
+        let before = SnapshotFiles.inodes(in: snapshots)
+        try #require(before.count == 1)
+        let scanRoot = folder.scanRoot
+        let (scan, _) = try makeModel(snapshots: snapshots, listing: { reader in
+            { request throws(DirectoryReadError) in
+                if request.path.hasSuffix("/sub") { try? FileManager.default.removeItem(at: scanRoot) }
+                return try reader(request)
+            }
+        })
+
+        scan.start(target)
+        try await settle(scan)
+
+        #expect(scan.unreadableFolders == 1)
+        #expect(!FileManager.default.fileExists(atPath: scanRoot.path))
+        #expect(SnapshotFiles.inodes(in: snapshots) == before)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// The folder vanishes while the app is open, then "Analizza" or "Analisi completa": the scan
+    /// cannot read its root, and its empty tree does not replace the good snapshot (#108).
+    @Test(arguments: [false, true])
+    func aScanThatCannotReadItsRootReplacesNoSnapshot(full: Bool) async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let (scan, snapshots) = try makeModel()
+        scan.start(target)
+        try await settle(scan)
+        let before = SnapshotFiles.inodes(in: snapshots)
+        try #require(before.count == 1)
+        try FileManager.default.removeItem(at: folder.scanRoot)
+
+        if full { scan.fullScan(target) } else { scan.open(target, scanIfMissing: true) }
+        try await settle(scan)
+
+        #expect(scan.unreadableFolders == 1)
+        #expect(SnapshotFiles.inodes(in: snapshots) == before)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
+    /// The folder could not be read when it was scanned, though it is there, and readable, by the
+    /// time of the save: only the root's own flag says the tree is empty (#108).
+    @Test func aScanWhoseRootWasUnreadableForAMomentReplacesNoSnapshot() async throws {
+        let folder = try ThrowawayFolder()
+        try folder.file("a.bin", bytes: 4096)
+        let target = ScanTarget.folder(folder.scanRoot)
+        let root = ScanModel.root(of: target).path
+        let (earlier, snapshots) = try makeModel()
+        earlier.start(target)
+        try await settle(earlier)
+        let before = SnapshotFiles.inodes(in: snapshots)
+        try #require(before.count == 1)
+        let (scan, _) = try makeModel(snapshots: snapshots, listing: { reader in
+            { request throws(DirectoryReadError) in
+                if request.path == root { throw .replaced }
+                return try reader(request)
+            }
+        })
+
+        scan.start(target)
+        try await settle(scan)
+
+        #expect(scan.unreadableFolders == 1)
+        #expect(SnapshotFiles.inodes(in: snapshots) == before)
+        // The fixtures go with the folder: it lives until here.
+        withExtendedLifetime(folder) {}
+    }
+
     // MARK: The volumes menu
 
     @Test func theMenuListsTheVolumesReadAndTheChosenOneOnce() async throws {

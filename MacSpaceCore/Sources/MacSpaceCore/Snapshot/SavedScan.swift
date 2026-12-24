@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// A finished scan, as saved to disk when it ends and shown at once on the next launch (#33):
@@ -61,6 +62,23 @@ public struct SavedScan: Sendable {
     public var rootInode: UInt64 { tree.inodes.first ?? 0 }
     /// The scan root's device when the scan started (0 when unknown).
     public var rootDevice: Int32 { tree.dirDevices.first ?? 0 }
+
+    /// Whether the folder at `path` is still the one scanned: false when it went while it was being
+    /// scanned (deleted, or its disk pulled out), so that most of the tree may be missing (#108).
+    /// Judged as the reader judges a folder: by device, and by inode where the volume keeps inode
+    /// numbers (`DirectoryReader.volumeHasPersistentIDs`).
+    public func rootIsStill(at path: String) -> Bool {
+        rootIsStill(at: path, persistentIDs: DirectoryReader.volumeHasPersistentIDs)
+    }
+
+    /// `rootIsStill(at:)`, with `persistentIDs` saying whether a volume keeps inode numbers.
+    func rootIsStill(at path: String, persistentIDs: (_ device: Int32, _ descriptor: Int32) -> Bool) -> Bool {
+        let fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        guard let now = try? DirectoryReader.stat(descriptor: fd), now.device == rootDevice else { return false }
+        return now.inode == rootInode || !persistentIDs(now.device, fd)
+    }
 
     /// This scan of a folder that moved to `path`, its root named `rootName` (a renamed volume,
     /// #82): everything below the root is unchanged, and paths are built from the root's.
