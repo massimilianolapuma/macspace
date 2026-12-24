@@ -35,6 +35,8 @@ final class TargetModel {
     @ObservationIgnored private let scan: ScanModel
     @ObservationIgnored private let volumeReader: @Sendable () -> [MountedVolume]
     @ObservationIgnored private let memory: any TargetMemory
+    /// Whether a path is on a volume not connected (`VolumePresence.isAbsent`, or a test's).
+    @ObservationIgnored private let isAbsent: (String) -> Bool
 
     /// Where the last target is remembered: "startupDisk", or a folder's path.
     static let lastTargetKey = "lastScanTarget"
@@ -43,11 +45,13 @@ final class TargetModel {
     /// mounted volumes (blocking: it is called off the main actor) and `memory` remembers the last
     /// target: the real ones unless a test gives its own. Snapshots are those of `scan`.
     init(scan: ScanModel, readVolumes: @escaping @Sendable () -> [MountedVolume] = { MountedVolume.read() },
-         memory: any TargetMemory = UserDefaults.standard) {
+         memory: any TargetMemory = UserDefaults.standard,
+         isAbsent: @escaping (String) -> Bool = VolumePresence.isAbsent) {
         self.scan = scan
         volumeReader = readVolumes
         self.memory = memory
-        let remembered = Self.rememberedFolder(in: memory)
+        self.isAbsent = isAbsent
+        let remembered = Self.rememberedFolder(in: memory, isAbsent: isAbsent)
         chosenFolder = remembered
         target = remembered.map { .folder($0.url) } ?? .startupDisk
     }
@@ -210,10 +214,13 @@ final class TargetModel {
         scan.open(target, scanIfMissing: false)
     }
 
-    /// The remembered folder, when the last target was one that still exists.
-    private static func rememberedFolder(in memory: any TargetMemory) -> (url: URL, name: String)? {
+    /// The remembered folder, when the last target was one that still exists. A folder left in the
+    /// place of a volume not connected is not it (#108).
+    private static func rememberedFolder(in memory: any TargetMemory,
+                                         isAbsent: (String) -> Bool) -> (url: URL, name: String)? {
         guard let path = memory.string(forKey: lastTargetKey), path != "startupDisk",
-              !TargetMenu.isStartupDisk(path), FileManager.default.fileExists(atPath: path) else { return nil }
+              !TargetMenu.isStartupDisk(path), !isAbsent(path),
+              FileManager.default.fileExists(atPath: path) else { return nil }
         let url = URL(filePath: path, directoryHint: .isDirectory)
         return (url, ScanModel.root(of: .folder(url)).name)
     }
@@ -227,11 +234,12 @@ final class TargetModel {
     }
 
     /// The folder snapshot goes when the folder it was taken of is gone (whichever folder it is,
-    /// never another still there, #81); the remembered folder gone, the startup disk is remembered.
+    /// never another still there, #81, nor one on a volume not connected, #108); the remembered
+    /// folder gone or its volume not connected, the startup disk is remembered.
     private func forgetMissingFolder() {
         scan.dependencies.snapshots.forgetGoneFolder()
         guard let path = memory.string(forKey: Self.lastTargetKey), path != "startupDisk",
-              !FileManager.default.fileExists(atPath: path) else { return }
+              isAbsent(path) || !FileManager.default.fileExists(atPath: path) else { return }
         remember(.startupDisk)
     }
 }

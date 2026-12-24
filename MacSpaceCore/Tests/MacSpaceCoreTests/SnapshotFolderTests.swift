@@ -102,6 +102,92 @@ private func files(_ url: URL) -> Set<String> {
     #expect(files(url) == ["startup-disk.snapshot"])
 }
 
+/// A folder on a volume that is not connected is not a deleted one: its snapshot stays for when the
+/// volume comes back (#108). With the volume there and the folder missing, it goes.
+@Test func forgetGoneFolderKeepsAFolderOfAnAbsentVolume() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    let url = place.root.appendingPathComponent("Snapshots")
+    let folder = SnapshotFolder(url: url)
+    // Never on disk: a volume name no Mac has.
+    let volume = "/Volumes/MacSpaceTests-\(UUID().uuidString)"
+    for path in [volume, volume + "/photos/2026"] {
+        try folder.save(try await saved(.folder(path: path)))
+        folder.forgetGoneFolder()
+        #expect(folder.load(.folder(path: path)) != nil)
+        folder.forgetGoneFolder(isAbsent: { $0.hasPrefix(volume) })
+        #expect(folder.load(.folder(path: path)) != nil)
+    }
+    folder.forgetGoneFolder(isAbsent: { _ in false })
+    #expect(files(url).isEmpty)
+}
+
+/// A folder that cannot be looked at is not known to be gone: only "no such file" says so (#108).
+@Test func forgetGoneFolderKeepsAFolderItCannotLookAt() async throws {
+    let place = try Fixture(); defer { place.cleanup() }
+    try place.dir("locked/inside")
+    let locked = place.root.appendingPathComponent("locked").path
+    let folder = SnapshotFolder(url: place.root.appendingPathComponent("Snapshots"))
+    try folder.save(try await saved(.folder(path: locked + "/inside")))
+    chmod(locked, 0)
+    defer { chmod(locked, 0o700) }
+    folder.forgetGoneFolder()
+    #expect(folder.load(.folder(path: locked + "/inside")) != nil)
+}
+
+@Test func volumePresenceTellsAMountFromAFolder() throws {   // #108
+    let place = try Fixture(); defer { place.cleanup() }
+    try place.dir("leftover/inside")
+    let parent = place.root.path
+    try FileManager.default.createSymbolicLink(atPath: parent + "/link", withDestinationPath: "/")
+    func absent(_ path: String) -> Bool {
+        VolumePresence.isAbsent(path, volumes: parent, look: VolumePresence.entry)
+    }
+    #expect(absent(parent + "/missing"))
+    #expect(absent(parent + "/missing/a/b"))
+    #expect(absent(parent + "/leftover"))
+    #expect(absent(parent + "/leftover/inside"))
+    #expect(!absent(parent + "/link/a"))
+    // Not below the volumes' folder.
+    #expect(!absent(parent))
+    #expect(!absent(parent + "-other/a"))
+    #expect(!VolumePresence.isAbsent(parent + "/missing"))
+    // The real look tells devices apart: devfs is mounted on every Mac.
+    #expect(VolumePresence.entry("/dev")?.device != VolumePresence.entry("/")?.device)
+}
+
+/// A disk mounted deeper than `/Volumes/<name>`, below an ordinary folder, is connected too (#108).
+@Test func volumePresenceFindsANestedMount() {
+    let connected: [String: Int32] = ["/Volumes": 1, "/Volumes/group": 1, "/Volumes/group/Disk": 2,
+                                      "/Volumes/group/Disk/photos": 2]
+    func absent(_ path: String, on disk: [String: Int32]) -> Bool {
+        VolumePresence.isAbsent(path, volumes: "/Volumes", look: { path in
+            disk[path].map { VolumePresence.Entry(device: $0) }
+        })
+    }
+    #expect(!absent("/Volumes/group/Disk", on: connected))
+    #expect(!absent("/Volumes/group/Disk/photos", on: connected))
+    #expect(!absent("/Volumes/group/Disk/deleted/since", on: connected))
+    let ejected: [String: Int32] = ["/Volumes": 1, "/Volumes/group": 1]
+    #expect(absent("/Volumes/group/Disk/photos", on: ejected))
+}
+
+/// Before a save, the root must be the folder scanned: by device, and by inode where the volume
+/// keeps inode numbers. Where it does not (sshfs, some SMB shares) another number is no proof of
+/// another folder, or a scan there would never be saved (#108).
+@Test func rootIsStillFollowsTheVolumesInodeRule() async throws {
+    let fx = try Fixture(); defer { fx.cleanup() }
+    try fx.file("a/f", bytes: 10)
+    let path = fx.root.path
+    let store = try await scannedStore(fx)
+    let scan = await store.savedScan(target: .folder(path: path), startedAt: 123, hadFullDiskAccess: true)
+    #expect(scan.rootIsStill(at: path))
+    #expect(!scan.rootIsStill(at: path + "/missing"))
+    // Another folder on the same device stands for the root under another number.
+    #expect(!scan.rootIsStill(at: path + "/a", persistentIDs: { _, _ in true }))
+    #expect(scan.rootIsStill(at: path + "/a", persistentIDs: { _, _ in false }))
+    #expect(!scan.rootIsStill(at: "/dev", persistentIDs: { _, _ in false }))
+}
+
 @Test func saveIsAtomic() async throws {
     let place = try Fixture(); defer { place.cleanup() }
     let url = place.root.appendingPathComponent("Snapshots")
