@@ -6,6 +6,10 @@ GitHub (vedi README › Release). Le versioni 0.1.0 e 0.2.0 sono descritte nei
 
 ## [Unreleased]
 
+### Novità
+
+- **Accesso completo al disco.** Se scegli «Continua senza», MacSpace non te lo chiede più a ogni avvio. Se lo avevi dato e un aggiornamento lo ha tolto, te lo dice una volta sola. Lo trovi sempre in Impostazioni, e accanto al numero di cartelle non leggibili.
+
 ## [0.4.0] - 2026-12-05
 
 MacSpace ora si aggiorna da solo.

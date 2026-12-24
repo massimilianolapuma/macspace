@@ -5225,24 +5225,24 @@
         }
       }
     },
-    "Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate." : {
+    "Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To see all the space, MacSpace needs to read system folders and the Library too. You can also scan without it: unreadable folders will be marked."
+            "value" : "To see all the space, MacSpace needs to read system folders and the Library too. You can also scan without it: unreadable folders will be marked. If MacSpace is already in the list, remove it and add it again."
           }
         },
         "en-GB" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To see all the space, MacSpace needs to read system folders and the Library too. You can also scan without it: unreadable folders will be marked."
+            "value" : "To see all the space, MacSpace needs to read system folders and the Library too. You can also scan without it: unreadable folders will be marked. If MacSpace is already in the list, remove it and add it again."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate."
+            "value" : "Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo."
           }
         }
       }
@@ -7392,6 +7392,182 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "È la cartella analizzata"
+          }
+        }
+      }
+    },
+    "MacSpace non ha più l'accesso completo al disco" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace no longer has Full Disk Access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace no longer has Full Disk Access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace non ha più l'accesso completo al disco"
+          }
+        }
+      }
+    },
+    "Di solito succede dopo un aggiornamento: per macOS ogni versione è un'app nuova. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo. Senza accesso, le cartelle non leggibili saranno segnate." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This usually happens after an update: to macOS every version is a new app. If MacSpace is already in the list, remove it and add it again. Without access, unreadable folders will be marked."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This usually happens after an update: to macOS every version is a new app. If MacSpace is already in the list, remove it and add it again. Without access, unreadable folders will be marked."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Di solito succede dopo un aggiornamento: per macOS ogni versione è un'app nuova. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo. Senza accesso, le cartelle non leggibili saranno segnate."
+          }
+        }
+      }
+    },
+    "Per leggere più cartelle, dai a MacSpace l'accesso completo al disco" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To read more folders, give MacSpace Full Disk Access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To read more folders, give MacSpace Full Disk Access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Per leggere più cartelle, dai a MacSpace l'accesso completo al disco"
+          }
+        }
+      }
+    },
+    "Dai l'accesso completo al disco" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give Full Disk Access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Give Full Disk Access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dai l'accesso completo al disco"
+          }
+        }
+      }
+    },
+    "MacSpace ha l'accesso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace has access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace has access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace ha l'accesso"
+          }
+        }
+      }
+    },
+    "MacSpace non ha l'accesso" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace does not have access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace does not have access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "MacSpace non ha l'accesso"
+          }
+        }
+      }
+    },
+    "Accesso completo al disco" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access"
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Full Disk Access"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Accesso completo al disco"
+          }
+        }
+      }
+    },
+    "Dopo ogni aggiornamento di MacSpace va dato di nuovo: per macOS ogni versione è un'app nuova. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It has to be given again after every MacSpace update: to macOS every version is a new app. If MacSpace is already in the list, remove it and add it again."
+          }
+        },
+        "en-GB" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It has to be given again after every MacSpace update: to macOS every version is a new app. If MacSpace is already in the list, remove it and add it again."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dopo ogni aggiornamento di MacSpace va dato di nuovo: per macOS ogni versione è un'app nuova. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo."
           }
         }
       }

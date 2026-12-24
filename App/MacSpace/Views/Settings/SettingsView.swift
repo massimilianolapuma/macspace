@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// The Settings window (⌘,): the app's language (#100) and the check for a new version (#105).
+/// The Settings window (⌘,): the app's language (#100), Full Disk Access (#109) and the check
+/// for a new version (#105).
 struct SettingsView: View {
     @Bindable var language: LanguageSetting
+    let access: AccessModel
     @Bindable var updates: UpdateModel
 
     var body: some View {
@@ -27,6 +29,24 @@ struct SettingsView: View {
             }
 
             Section {
+                LabeledContent {
+                    Button("Apri Impostazioni di Sistema") { access.openSettings() }
+                } label: {
+                    if access.isGranted {
+                        Text("MacSpace ha l'accesso")
+                    } else {
+                        Text("MacSpace non ha l'accesso")
+                    }
+                }
+            } header: {
+                Text("Accesso completo al disco")
+            } footer: {
+                Text("Dopo ogni aggiornamento di MacSpace va dato di nuovo: per macOS ogni versione è un'app nuova. Se MacSpace è già nell'elenco, toglilo e aggiungilo di nuovo.")
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            Section {
                 Toggle("Controlla gli aggiornamenti all'avvio", isOn: $updates.checksAtLaunch)
                 LabeledContent {
                     HStack {
@@ -46,6 +66,9 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .frame(width: 520)
         .fixedSize(horizontal: false, vertical: true)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            access.refresh()
+        }
     }
 
     /// What can be done about the state shown.
