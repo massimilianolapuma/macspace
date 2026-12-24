@@ -8,7 +8,6 @@ struct ContentView: View {
     /// What to scan, the chosen folder and the mounted volumes, for `model` (`TargetModel`).
     @State private var targets: TargetModel
     @State private var choosingFolder = false
-    @State private var showOnboarding = false
     @State private var showHistory = false
     /// The inspector's tab, kept here so hiding and showing the inspector keeps it.
     @State private var inspectorTab = SidebarView.Tab.items
@@ -23,6 +22,7 @@ struct ContentView: View {
     @State private var pathRowNeed = WindowLayout.measuredPathRowNeed
     /// Shared by every window (`MacSpaceApp`); starts itself once, on the first window.
     @Environment(SafetyEnvironmentProvider.self) private var safety
+    @Environment(AccessModel.self) private var access
     @AppStorage(ColorMode.storageKey) private var colorMode: ColorMode = .deletable
     @AppStorage(ChartKind.storageKey) private var chart: ChartKind = .sunburst
     @Environment(\.colorScheme) private var scheme
@@ -111,8 +111,8 @@ struct ContentView: View {
             .fileImporter(isPresented: $choosingFolder, allowedContentTypes: [.folder]) { result in
                 if case let .success(url) = result { targets.choose(url, replacingScan: safety.rebuildApps) }
             }
-            .sheet(isPresented: $showOnboarding) {
-                OnboardingView(dismiss: { showOnboarding = false })
+            .sheet(isPresented: accessSheetShown) {
+                AccessSheet(access: access)
             }
             .sheet(isPresented: localCopySheetShown) {
                 if let copies = model.pendingLocalCopy {
@@ -122,10 +122,14 @@ struct ContentView: View {
             .sheet(isPresented: trashSheetShown) {
                 TrashSheet(model: model)
             }
-            .onAppear { showOnboarding = !FullDiskAccess.isGranted }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                if FullDiskAccess.isGranted { showOnboarding = false }
+                access.refresh()
             }
+    }
+
+    /// The Full Disk Access sheet; closed in any way, it is "Continua senza".
+    private var accessSheetShown: Binding<Bool> {
+        Binding(get: { access.notice != nil }, set: { if !$0 { access.goOnWithout() } })
     }
 
     /// Whether the status already shows a spinner of its own (a chosen folder's scan, whose total is
@@ -142,20 +146,20 @@ struct ContentView: View {
     /// "Archivio › Analisi completa" acts on this window: not while it scans, nor with a sheet up.
     private var canFullScan: Bool {
         !model.isScanning && model.update == nil && model.pendingTrash == nil && model.trashReport == nil
-            && !showOnboarding && !choosingFolder
+            && access.notice == nil && !choosingFolder
     }
 
     /// "Archivio › Mostra nel Finder" acts on this window: a scan is shown and no sheet is up.
     private var canReveal: Bool {
         model.hasScan && model.pendingTrash == nil && model.trashReport == nil && model.pendingLocalCopy == nil
-            && !showOnboarding && !choosingFolder
+            && access.notice == nil && !choosingFolder
     }
 
     /// Below the scan root, with no sheet up (the Trash confirmation or its result, the onboarding,
     /// the folder picker): what the mouse's back button also requires.
     private var canGoUp: Bool {
         model.breadcrumb.count > 1 && model.pendingTrash == nil && model.trashReport == nil
-            && !showOnboarding && !choosingFolder
+            && access.notice == nil && !choosingFolder
     }
 
     /// Before any scan, one empty state; from the moment a scan starts, the path row, the chart and
@@ -426,44 +430,6 @@ private struct WindowReader: NSViewRepresentable {
     }
 }
 
-private struct OnboardingView: View {
-    let dismiss: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(alignment: .top, spacing: 16) {
-                Image(systemName: "lock.shield")
-                    .font(.system(size: 26, weight: .regular))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 52, height: 52)
-                    .background(Circle().fill(.quaternary))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Serve l'accesso completo al disco")
-                        .font(.title3.weight(.semibold))
-                    Text("Per vedere tutto lo spazio, MacSpace deve poter leggere anche le cartelle di sistema e la Libreria. Puoi analizzare anche senza: le cartelle non leggibili saranno segnate.")
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Label("Privacy e sicurezza › Accesso completo al disco › MacSpace", systemImage: "gearshape")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding(.top, 4)
-                }
-            }
-            HStack {
-                Spacer()
-                Button("Continua senza", action: dismiss)
-                    .keyboardShortcut(.cancelAction)
-                Button("Apri Impostazioni di Sistema") { FullDiskAccess.openSettings() }
-                    .keyboardShortcut(.defaultAction)
-            }
-            .controlSize(.large)
-        }
-        .padding(24)
-        .frame(width: 500)
-    }
-}
-
 /// The path row's trailing side: the scan's state and, in the treemap (which has no center to show
 /// them in), the current folder's total and, at the root of a finished startup-disk scan, the
 /// disk's used space: "<totale> · <N file…> · Disco: <usato> occupati".
@@ -477,13 +443,15 @@ private struct OnboardingView: View {
 struct PathRowFacts: View {
     let model: ScanModel
     let showsTotal: Bool
+    @Environment(AccessModel.self) private var access
 
     var body: some View {
         let atRoot = model.breadcrumb.count == 1
         // While a scan runs at the root, its bytes are the folder's total: no second figure.
         let total = showsTotal && !(model.isScanning && atRoot) ? model.breadcrumb.last?.size : nil
         PathRowFactsContent(total: total, state: state(atRoot: atRoot), disk: showsTotal ? model.diskAtRoot : nil,
-                            volume: showsTotal ? model.volumeDetails : nil)
+                            volume: showsTotal ? model.volumeDetails : nil,
+                            giveAccess: access.isGranted ? nil : { access.openSettings() })
     }
 
     private func state(atRoot: Bool) -> PathRowFactsContent.State? {
@@ -509,18 +477,21 @@ struct PathRowFacts: View {
         private static let widestDate = Calendar.current.date(
             from: DateComponents(year: 2026, month: 9, day: 28, hour: 22, minute: 22))
             ?? Date(timeIntervalSince1970: 1_790_000_000)
+        @Environment(AccessModel.self) private var access
 
         var body: some View {
             let total: UInt64 = 888_880_000_000
             let disk = DiskUsage(used: 888_880_000_000, capacity: 999_990_000_000)
+            // The button takes room only while it can show.
+            let giveAccess: (() -> Void)? = access.isGranted ? nil : {}
             ZStack {
                 PathRowFactsContent(total: total, state: .scanning(
                     ScanProgress(filesSeen: 8_888_888, bytesSeen: total, directoriesPending: 1), estimate: disk),
                     disk: nil)
                 PathRowFactsContent(total: total, state: .cancelled(files: 8_888_888, unreadable: 88_888,
-                                                                         partlyRead: 88_888), disk: nil)
+                                                                         partlyRead: 88_888), disk: nil, giveAccess: giveAccess)
                 PathRowFactsContent(total: total, state: .finished(files: 8_888_888, unreadable: 88_888,
-                                                                        partlyRead: 88_888), disk: disk)
+                                                                        partlyRead: 88_888), disk: disk, giveAccess: giveAccess)
                 // "28 set, 22:22", "Sep 28 at 10:22 PM": two-digit day and hour, on either clock.
                 PathRowFactsContent(total: total, state: .snapshot(
                     date: Self.widestDate, update: .fullScan,
@@ -542,6 +513,14 @@ struct PathRowFactsContent: View {
         /// A snapshot from an earlier launch, taken at `date`, with the scan replacing it, if any:
         /// its progress for the startup disk's bar (`estimate`) during a full scan.
         case snapshot(date: Date, update: ScanModel.Update?, progress: ScanProgress?, estimate: DiskUsage?)
+
+        /// The unreadable folders the state counts.
+        var unreadable: Int {
+            switch self {
+            case let .cancelled(_, unreadable, _), let .finished(_, unreadable, _): unreadable
+            case .scanning, .snapshot: 0
+            }
+        }
     }
 
     let total: UInt64?
@@ -549,8 +528,11 @@ struct PathRowFactsContent: View {
     let disk: DiskUsage?
     /// The volume the disk figure opens the details of (`VolumePopover`); nil: plain text.
     var volume: VolumeDetails? = nil
+    /// Opens where Full Disk Access is given, offered beside the unreadable folders; nil: it is there.
+    var giveAccess: (() -> Void)? = nil
     @State private var volumeShown = false
     @State private var diskHovered = false
+    @State private var accessHovered = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -570,6 +552,20 @@ struct PathRowFactsContent: View {
             if let state {
                 if total != nil { separator }
                 status(state)
+                if let giveAccess, state.unreadable > 0 {
+                    Button(action: giveAccess) {
+                        Image(systemName: "lock.open")
+                            .foregroundStyle(accessHovered ? FusionPalette.primaryText(scheme)
+                                : FusionPalette.secondaryText(scheme))
+                            // As tall as the row: a comfortable target at no cost in width.
+                            .frame(height: WindowLayout.rowHeight)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { accessHovered = $0 }
+                    .help(Text("Per leggere più cartelle, dai a MacSpace l'accesso completo al disco"))
+                    .accessibilityLabel(Text("Dai l'accesso completo al disco"))
+                }
             }
             if let disk, let total {
                 separator
